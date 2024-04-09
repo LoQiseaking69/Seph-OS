@@ -42,6 +42,6 @@ We are on a path to developing a robust and feature-rich OS. Key development sta
 - Exploring new market opportunities and device integrations.
 
 ## Get Involved
-Your contributions can help shape SephOS into a leading-edge mobile OS. Please see our [CONTRIBUTING.md](https://github.com/LoQiseaking69/SephOS/blob/main/CONTRIBUTING.md)for guidelines on how to contribute.
+Your contributions can help shape SephOS into a leading-edge mobile OS. Please see our [CONTRIBUTING.md](https://github.com/LoQiseaking69/SephOS/blob/main/CONTRIBUTING.md) for guidelines on how to contribute.
 
 Together, we can bring the vision of SephOS to life, setting new standards in mobile operating systems.
