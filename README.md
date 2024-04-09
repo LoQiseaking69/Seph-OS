@@ -47,7 +47,7 @@ Contributions to SephOS are welcome! Please read our contributing guidelines for
 We use [SemVer](http://semver.org/) for versioning. For the versions available, see the [tags on this repository](https://example.com/sephos/tags).
 
 ## Authors
-- **Your Name** - *Initial work* - [YourProfile](https://example.com/yourprofile)
+- **Ant Greene** - *Initial work* - [Profile](
 
 See also the list of [contributors](https://example.com/sephos/contributors) who participated in this project.
 
