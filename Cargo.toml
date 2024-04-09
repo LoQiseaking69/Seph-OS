@@ -1,0 +1,40 @@
+[package]
+name = "sephos_interaction"
+version = "0.1.0"
+edition = "2021"
+authors = ["Ant O, Greene <Reel0112358.13@proton.me>"]
+description = "A Rust-based interaction layer for SephOS, an AI-driven operating system."
+repository = "http://example.com/your/sephos/repository"
+license = "MIT/Apache-2.0"
+
+# Dependencies
+[dependencies]
+pyo3 = { version = "0.15", features = ["extension-module"] }
+simple_logger = "1.0"
+log = "0.4"
+
+# Optional dependencies can be added here
+[dependencies.serde]
+version = "1.0"
+features = ["derive"]
+
+[dependencies.serde_json]
+version = "1.0"
+
+# For working with files and I/O
+[dependencies.anyhow]
+version = "1.0"
+
+# Advanced command-line argument parsing
+[dependencies.clap]
+version = "2.33"
+
+# Additional features can be enabled as needed
+[features]
+default = ["cli", "web"]
+cli = ["clap"]
+web = ["actix-web", "tokio"]
+
+# Build script
+[build-dependencies]
+built = "0.4"
