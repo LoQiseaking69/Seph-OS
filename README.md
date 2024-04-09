@@ -1,5 +1,7 @@
-# SephOS
-SephOS is an AI-driven operating system, designed with a focus on robust and efficient system-level operations. It features a Python-based OS kernel wrapper and a Rust-based interaction layer, leveraging the strengths of both languages to deliver a unique operating system experience.
+# SephOS -AI-driven operating system
+
+![img](https://github.com/LoQiseaking69/SephOS/blob/main/SephOS.PNG)
+SephOS is designed with a focus on robust and efficient system-level operations. It features a Python-based OS kernel wrapper and a Rust-based interaction layer, leveraging the strengths of both languages to deliver a unique operating system experience.
 
 ## Features
 - **AI-Driven Core**: Harnesses advanced AI algorithms for system operations.
