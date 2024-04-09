@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 authors = ["Ant O, Greene <Reel0112358.13@proton.me>"]
 description = "A Rust-based interaction layer for SephOS, an AI-driven operating system."
-repository = "http://example.com/your/sephos/repository"
+repository = "https://github.com/LoQiseaking69/SephOS/tree/main"
 license = "MIT/Apache-2.0"
 
 # Dependencies
