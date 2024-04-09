@@ -20,7 +20,7 @@ Our project adheres to a code of conduct that all contributors are expected to f
 
 ## Getting Started
 - If you're new to the project, consider checking out [good first issues](LINK_TO_GOOD_FIRST_ISSUES).
-- For an overview of the project's current status and future roadmap, refer to [ROADMAP.md](LINK_TO_ROADMAP).
+- For an overview of the project's current status and future roadmap, refer to [ROADMAP.md](https://github.com/LoQiseaking69/SephOS/blob/main/ROADMAP.md).
 
 ## Project Structure
 - `sephos_interaction`: The Rust-based interaction layer for the system.
