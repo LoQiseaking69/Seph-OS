@@ -39,10 +39,6 @@ SephOS is designed with a focus on robust and efficient system-level operations,
 ### Custom Bootloader Setup for ZedBoard
 - **U-Boot Configuration**: Compile and configure U-Boot for ZedBoard.
 
-## Usage
-```bash
-./target/release/sephos_interaction <task_name> [additional_arguments]
-```
 
 ## Contributing
 Contributions are welcome! Check our contributing guidelines for more details.
