@@ -22,7 +22,7 @@ SephOS is designed with a focus on robust and efficient system-level operations,
 ### Installation
 1. **Clone the Repository**
    ```bash
-   git clone https://github.com/SephOS.git
+   git clone https://github.com/HermiTech-LLC/SephOS.git
    cd SephOS
    ```
 2. **Set Up the Python Environment**
