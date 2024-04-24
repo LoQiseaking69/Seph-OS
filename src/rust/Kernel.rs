@@ -2,11 +2,14 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use std::sync::{Arc, Mutex};
 
+// Include the necessary system components and the new file management module
 mod scheduler;
 mod ipc;
 mod memory_manager;
+mod file; // Import the file management module
 
-// Define the Kernel structure with its components
+use crate::file::FileManager; // Use FileManager for file operations
+
 pub struct Kernel {
     scheduler: Arc<Mutex<scheduler::Scheduler>>,
     ipc_manager: Arc<Mutex<ipc::IPCManager>>,
@@ -23,7 +26,6 @@ impl Kernel {
         }
     }
 
-    // Perform tasks based on Python calls
     #[pymethods]
     impl Kernel {
         #[new]
@@ -31,11 +33,15 @@ impl Kernel {
             Self::new()
         }
 
+        // Perform system tasks based on Python calls
         fn perform_kernel_task(&self, py: Python, task_name: &str, kwargs: Option<&PyDict>) -> PyResult<String> {
             match task_name {
                 "schedule_process" => self.process_schedule(kwargs),
                 "send_ipc_message" => self.process_ipc_message(kwargs),
                 "allocate_memory" => self.process_memory_allocation(kwargs),
+                "read_file" => self.read_file(kwargs),
+                "write_file" => self.write_file(kwargs),
+                "delete_file" => self.delete_file(kwargs),
                 _ => Ok("Unknown task".to_string()),
             }
         }
@@ -67,6 +73,26 @@ impl Kernel {
             memory_manager.allocate(pid, size)
                 .map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(&e))
                 .map(|alloc_size| format!("Allocated {} bytes of memory for process {}", alloc_size, pid))
+        }
+
+        // File operations integrated from file.rs
+        fn read_file(&self, kwargs: Option<&PyDict>) -> PyResult<String> {
+            let path = extract_arg::<String>(kwargs, "path")?;
+            FileManager::read_file(&path)
+                .map_err(|e| PyErr::new::<pyo3::exceptions::PyIOError, _>(format!("Failed to read file: {}", e)))
+        }
+
+        fn write_file(&self, kwargs: Option<&PyDict>) -> PyResult<()> {
+            let path = extract_arg::<String>(kwargs, "path")?;
+            let data = extract_arg::<String>(kwargs, "data")?;
+            FileManager::write_file(&path, &data)
+                .map_err(|e| PyErr::new::<pyo3::exceptions::PyIOError, _>(format!("Failed to write file: {}", e)))
+        }
+
+        fn delete_file(&self, kwargs: Option<&PyDict>) -> PyResult<()> {
+            let path = extract_arg::<String>(kwargs, "path")?;
+            FileManager::delete_file(&path)
+                .map_err(|e| PyErr::new::<pyo3::exceptions::PyIOError, _>(format!("Failed to delete file: {}", e)))
         }
     }
 }
