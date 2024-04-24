@@ -1,55 +1,90 @@
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString};
-use std::env;
-use std::fs::File;
-use std::io::{self, Write};
-use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::collections::HashMap;
 
-fn call_python_kernel_task(task_name: &str, args: &[&str]) -> PyResult<String> {
-    Python::with_gil(|py| {
-        let sys = PyModule::import(py, "sys")?;
-        let python_script_path = env::var("SEPHOS_PATH").expect("SEPHOS_PATH environment variable not set.");
-        sys.getattr("path")?.call_method1("append", (python_script_path,))?;
+// Assuming scheduler, ipc, and memory_manager modules are properly structured and available
+mod scheduler;
+mod ipc;
+mod memory_manager;
 
-        let seph_os = PyModule::import(py, "SephOS")?;
-        let kwargs = PyDict::new(py);
-        for (i, arg) in args.iter().enumerate() {
-            kwargs.set_item(PyString::new(py, &format!("arg{}", i)), arg)?;
+struct Kernel {
+    scheduler: Arc<scheduler::Scheduler>,
+    ipc_manager: ipc::IPCManager,
+    memory_manager: memory_manager::MemoryManager,
+}
+
+impl Kernel {
+    /// Constructs a new instance of `Kernel`.
+    pub fn new() -> Self {
+        let scheduler = scheduler::Scheduler::new();
+        let ipc_manager = ipc::IPCManager::new();
+        let memory_manager = memory_manager::MemoryManager::new();
+
+        Self {
+            scheduler: Arc::new(scheduler),
+            ipc_manager,
+            memory_manager,
         }
-        let result: String = seph_os
-            .getattr("perform_kernel_task")?
-            .call((task_name,), Some(kwargs))?
-            .extract()?;
+    }
 
-        Ok(result)
-    })
+    /// Schedules a process with a given pid and priority.
+    pub fn schedule_process(&self, pid: u32, priority: u32) -> Result<(), String> {
+        self.scheduler.add_process(pid, priority)
+    }
+
+    /// Sends an IPC message.
+    pub fn send_ipc_message(&self, message: ipc::Message) -> Result<(), String> {
+        self.ipc_manager.send_message(message)
+    }
+
+    /// Allocates memory of a specified size.
+    pub fn allocate_memory(&self, size: usize) -> Result<usize, String> {
+        self.memory_manager.allocate(size)
+    }
 }
 
-fn init_logging() -> io::Result<()> {
-    let log_file = PathBuf::from(env::var("KERNEL_LOG_PATH").unwrap_or_else(|_| "kernel.log".to_string()));
-    let file = File::create(log_file)?;
-    let logger = simple_logger::SimpleLogger::new().with_level(log::LevelFilter::Info).with_writer(file);
-    logger.init()?;
+#[pymethods]
+impl Kernel {
+    #[new]
+    fn new_py() -> Self {
+        Self::new()
+    }
+
+    /// Python-exposed method to perform various kernel tasks.
+    fn perform_kernel_task(&self, py: Python, task_name: String, kwargs: Option<&PyDict>) -> PyResult<String> {
+        match task_name.as_str() {
+            "schedule_process" => {
+                let pid = kwargs.unwrap().get_item("pid").unwrap().extract::<u32>()?;
+                let priority = kwargs.unwrap().get_item("priority").unwrap().extract::<u32>()?;
+                match self.schedule_process(pid, priority) {
+                    Ok(_) => Ok("Process scheduled successfully".to_string()),
+                    Err(e) => Err(PyErr::new::<pyo3::exceptions::PyException, _>(e)),
+                }
+            },
+            "send_ipc_message" => {
+                let message_content = kwargs.unwrap().get_item("content").unwrap().extract::<String>()?;
+                let message = ipc::Message::new(message_content);
+                match self.send_ipc_message(message) {
+                    Ok(_) => Ok("Message sent successfully".to_string()),
+                    Err(e) => Err(PyErr::new::<pyo3::exceptions::PyException, _>(e)),
+                }
+            },
+            "allocate_memory" => {
+                let size = kwargs.unwrap().get_item("size").unwrap().extract::<usize>()?;
+                match self.allocate_memory(size) {
+                    Ok(alloc_size) => Ok(format!("Allocated {} bytes of memory", alloc_size)),
+                    Err(e) => Err(PyErr::new::<pyo3::exceptions::PyException, _>(e)),
+                }
+            },
+            _ => Ok("Unknown task".to_string()),
+        }
+    }
+}
+
+/// Initializes the `Kernel` module in Python.
+#[pymodule]
+fn sephos_kernel(py: Python, m: &PyModule) -> PyResult<()> {
+    m.add_class::<Kernel>()?;
     Ok(())
-}
-
-fn main() {
-    if let Err(e) = init_logging() {
-        eprintln!("Failed to initialize logging: {}", e);
-        return;
-    }
-
-    let args: Vec<String> = env::args().collect();
-    if args.len() < 2 {
-        log::error!("Usage: kernel <task_name> [args]");
-        return;
-    }
-
-    let task_name = &args[1];
-    let task_args: Vec<&str> = args[2..].iter().map(String::as_str).collect();
-
-    match call_python_kernel_task(task_name, &task_args) {
-        Ok(result) => log::info!("Result from Python: {}", result),
-        Err(e) => log::error!("An error occurred: {:?}", e),
-    }
 }
