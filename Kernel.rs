@@ -1,46 +1,40 @@
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyString};
+use pyo3::types::PyDict;
 use std::sync::{Arc, Mutex};
-use std::collections::HashMap;
 
-// Assuming scheduler, ipc, and memory_manager modules are properly structured and available
 mod scheduler;
 mod ipc;
 mod memory_manager;
 
 struct Kernel {
-    scheduler: Arc<scheduler::Scheduler>,
-    ipc_manager: ipc::IPCManager,
-    memory_manager: memory_manager::MemoryManager,
+    scheduler: Arc<Mutex<scheduler::Scheduler>>,
+    ipc_manager: Arc<Mutex<ipc::IPCManager>>,
+    memory_manager: Arc<Mutex<memory_manager::MemoryManager>>,
 }
 
 impl Kernel {
-    /// Constructs a new instance of `Kernel`.
     pub fn new() -> Self {
-        let scheduler = scheduler::Scheduler::new();
-        let ipc_manager = ipc::IPCManager::new();
-        let memory_manager = memory_manager::MemoryManager::new();
-
         Self {
-            scheduler: Arc::new(scheduler),
-            ipc_manager,
-            memory_manager,
+            scheduler: Arc::new(Mutex::new(scheduler::Scheduler::new())),
+            ipc_manager: Arc::new(Mutex::new(ipc::IPCManager::new())),
+            memory_manager: Arc::new(Mutex::new(memory_manager::MemoryManager::new())),
         }
     }
 
-    /// Schedules a process with a given pid and priority.
     pub fn schedule_process(&self, pid: u32, priority: u32) -> Result<(), String> {
-        self.scheduler.add_process(pid, priority)
+        let mut scheduler = self.scheduler.lock().map_err(|_| "Scheduler lock failed".to_string())?;
+        scheduler.add_process(pid, priority)
     }
 
-    /// Sends an IPC message.
-    pub fn send_ipc_message(&self, message: ipc::Message) -> Result<(), String> {
-        self.ipc_manager.send_message(message)
+    pub fn send_ipc_message(&self, sender_pid: u32, recipient_pid: u32, content: String) -> Result<(), String> {
+        let mut ipc_manager = self.ipc_manager.lock().map_err(|_| "IPC Manager lock failed".to_string())?;
+        let message = ipc::Message::new(sender_pid, recipient_pid, content);
+        ipc_manager.send_message(message)
     }
 
-    /// Allocates memory of a specified size.
-    pub fn allocate_memory(&self, size: usize) -> Result<usize, String> {
-        self.memory_manager.allocate(size)
+    pub fn allocate_memory(&self, pid: u32, size: usize) -> Result<usize, String> {
+        let mut memory_manager = self.memory_manager.lock().map_err(|_| "Memory Manager lock failed".to_string())?;
+        memory_manager.allocate(pid, size)
     }
 }
 
@@ -51,30 +45,45 @@ impl Kernel {
         Self::new()
     }
 
-    /// Python-exposed method to perform various kernel tasks.
     fn perform_kernel_task(&self, py: Python, task_name: String, kwargs: Option<&PyDict>) -> PyResult<String> {
         match task_name.as_str() {
             "schedule_process" => {
-                let pid = kwargs.unwrap().get_item("pid").unwrap().extract::<u32>()?;
-                let priority = kwargs.unwrap().get_item("priority").unwrap().extract::<u32>()?;
+                let pid = kwargs.and_then(|kw| kw.get_item("pid").and_then(|v| v.extract().ok())).ok_or_else(|| {
+                    PyErr::new::<pyo3::exceptions::PyValueError, _>("Missing 'pid' argument")
+                })?;
+                let priority = kwargs.and_then(|kw| kw.get_item("priority").and_then(|v| v.extract().ok())).ok_or_else(|| {
+                    PyErr::new::<pyo3::exceptions::PyValueError, _>("Missing 'priority' argument")
+                })?;
                 match self.schedule_process(pid, priority) {
                     Ok(_) => Ok("Process scheduled successfully".to_string()),
-                    Err(e) => Err(PyErr::new::<pyo3::exceptions::PyException, _>(e)),
+                    Err(e) => Err(PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e)),
                 }
             },
             "send_ipc_message" => {
-                let message_content = kwargs.unwrap().get_item("content").unwrap().extract::<String>()?;
-                let message = ipc::Message::new(message_content);
-                match self.send_ipc_message(message) {
+                let sender_pid = kwargs.and_then(|kw| kw.get_item("sender_pid").and_then(|v| v.extract().ok())).ok_or_else(|| {
+                    PyErr::new::<pyo3::exceptions::PyValueError, _>("Missing 'sender_pid' argument")
+                })?;
+                let recipient_pid = kwargs.and_then(|kw| kw.get_item("recipient_pid").and_then(|v| v.extract().ok())).ok_or_else(|| {
+                    PyErr::new::<pyo3::exceptions::PyValueError, _>("Missing 'recipient_pid' argument")
+                })?;
+                let content = kwargs.and_then(|kw| kw.get_item("content").and_then(|v| v.extract().ok())).ok_or_else(|| {
+                    PyErr::new::<pyo3::exceptions::PyValueError, _>("Missing 'content' argument")
+                })?;
+                match self.send_ipc_message(sender_pid, recipient_pid, content) {
                     Ok(_) => Ok("Message sent successfully".to_string()),
-                    Err(e) => Err(PyErr::new::<pyo3::exceptions::PyException, _>(e)),
+                    Err(e) => Err(PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e)),
                 }
             },
             "allocate_memory" => {
-                let size = kwargs.unwrap().get_item("size").unwrap().extract::<usize>()?;
-                match self.allocate_memory(size) {
-                    Ok(alloc_size) => Ok(format!("Allocated {} bytes of memory", alloc_size)),
-                    Err(e) => Err(PyErr::new::<pyo3::exceptions::PyException, _>(e)),
+                let pid = kwargs.and_then(|kw| kw.get_item("pid").and_then(|v| v.extract().ok())).ok_or_else(|| {
+                    PyErr::new::<pyo3::exceptions::PyValueError, _>("Missing 'pid' argument")
+                })?;
+                let size = kwargs.and_then(|kw| kw.get_item("size").and_then(|v| v.extract().ok())).ok_or_else(|| {
+                    PyErr::new::<pyo3::exceptions::PyValueError, _>("Missing 'size' argument")
+                })?;
+                match self.allocate_memory(pid, size) {
+                    Ok(alloc_size) => Ok(format!("Allocated {} bytes of memory for process {}", alloc_size, pid)),
+                    Err(e) => Err(PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e)),
                 }
             },
             _ => Ok("Unknown task".to_string()),
@@ -82,7 +91,6 @@ impl Kernel {
     }
 }
 
-/// Initializes the `Kernel` module in Python.
 #[pymodule]
 fn sephos_kernel(py: Python, m: &PyModule) -> PyResult<()> {
     m.add_class::<Kernel>()?;
