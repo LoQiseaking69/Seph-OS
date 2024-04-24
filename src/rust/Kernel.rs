@@ -6,13 +6,15 @@ mod scheduler;
 mod ipc;
 mod memory_manager;
 
-struct Kernel {
+// Define the Kernel structure with its components
+pub struct Kernel {
     scheduler: Arc<Mutex<scheduler::Scheduler>>,
     ipc_manager: Arc<Mutex<ipc::IPCManager>>,
     memory_manager: Arc<Mutex<memory_manager::MemoryManager>>,
 }
 
 impl Kernel {
+    // Constructor for the Kernel struct
     pub fn new() -> Self {
         Self {
             scheduler: Arc::new(Mutex::new(scheduler::Scheduler::new())),
@@ -21,74 +23,60 @@ impl Kernel {
         }
     }
 
-    pub fn schedule_process(&self, pid: u32, priority: u32) -> Result<(), String> {
-        let mut scheduler = self.scheduler.lock().map_err(|_| "Scheduler lock failed".to_string())?;
-        scheduler.add_process(pid, priority)
-    }
+    // Perform tasks based on Python calls
+    #[pymethods]
+    impl Kernel {
+        #[new]
+        fn new_py() -> Self {
+            Self::new()
+        }
 
-    pub fn send_ipc_message(&self, sender_pid: u32, recipient_pid: u32, content: String) -> Result<(), String> {
-        let mut ipc_manager = self.ipc_manager.lock().map_err(|_| "IPC Manager lock failed".to_string())?;
-        let message = ipc::Message::new(sender_pid, recipient_pid, content);
-        ipc_manager.send_message(message)
-    }
+        fn perform_kernel_task(&self, py: Python, task_name: &str, kwargs: Option<&PyDict>) -> PyResult<String> {
+            match task_name {
+                "schedule_process" => self.process_schedule(kwargs),
+                "send_ipc_message" => self.process_ipc_message(kwargs),
+                "allocate_memory" => self.process_memory_allocation(kwargs),
+                _ => Ok("Unknown task".to_string()),
+            }
+        }
 
-    pub fn allocate_memory(&self, pid: u32, size: usize) -> Result<usize, String> {
-        let mut memory_manager = self.memory_manager.lock().map_err(|_| "Memory Manager lock failed".to_string())?;
-        memory_manager.allocate(pid, size)
+        fn process_schedule(&self, kwargs: Option<&PyDict>) -> PyResult<String> {
+            let pid = extract_arg::<u32>(kwargs, "pid")?;
+            let priority = extract_arg::<u32>(kwargs, "priority")?;
+            let mut scheduler = self.scheduler.lock().map_err(|_| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>("Scheduler lock failed"))?;
+            scheduler.add_process(pid, priority)
+                .map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(&e))
+                .map(|_| "Process scheduled successfully".to_string())
+        }
+
+        fn process_ipc_message(&self, kwargs: Option<&PyDict>) -> PyResult<String> {
+            let sender_pid = extract_arg::<u32>(kwargs, "sender_pid")?;
+            let recipient_pid = extract_arg::<u32>(kwargs, "recipient_pid")?;
+            let content = extract_arg::<String>(kwargs, "content")?;
+            let mut ipc_manager = self.ipc_manager.lock().map_err(|_| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>("IPC Manager lock failed"))?;
+            let message = ipc::Message::new(sender_pid, recipient_pid, content);
+            ipc_manager.send_message(message)
+                .map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(&e))
+                .map(|_| "Message sent successfully".to_string())
+        }
+
+        fn process_memory_allocation(&self, kwargs: Option<&PyDict>) -> PyResult<String> {
+            let pid = extract_arg::<u32>(kwargs, "pid")?;
+            let size = extract_arg::<usize>(kwargs, "size")?;
+            let mut memory_manager = self.memory_manager.lock().map_err(|_| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>("Memory Manager lock failed"))?;
+            memory_manager.allocate(pid, size)
+                .map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(&e))
+                .map(|alloc_size| format!("Allocated {} bytes of memory for process {}", alloc_size, pid))
+        }
     }
 }
 
-#[pymethods]
-impl Kernel {
-    #[new]
-    fn new_py() -> Self {
-        Self::new()
-    }
-
-    fn perform_kernel_task(&self, py: Python, task_name: String, kwargs: Option<&PyDict>) -> PyResult<String> {
-        match task_name.as_str() {
-            "schedule_process" => {
-                let pid = kwargs.and_then(|kw| kw.get_item("pid").and_then(|v| v.extract().ok())).ok_or_else(|| {
-                    PyErr::new::<pyo3::exceptions::PyValueError, _>("Missing 'pid' argument")
-                })?;
-                let priority = kwargs.and_then(|kw| kw.get_item("priority").and_then(|v| v.extract().ok())).ok_or_else(|| {
-                    PyErr::new::<pyo3::exceptions::PyValueError, _>("Missing 'priority' argument")
-                })?;
-                match self.schedule_process(pid, priority) {
-                    Ok(_) => Ok("Process scheduled successfully".to_string()),
-                    Err(e) => Err(PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e)),
-                }
-            },
-            "send_ipc_message" => {
-                let sender_pid = kwargs.and_then(|kw| kw.get_item("sender_pid").and_then(|v| v.extract().ok())).ok_or_else(|| {
-                    PyErr::new::<pyo3::exceptions::PyValueError, _>("Missing 'sender_pid' argument")
-                })?;
-                let recipient_pid = kwargs.and_then(|kw| kw.get_item("recipient_pid").and_then(|v| v.extract().ok())).ok_or_else(|| {
-                    PyErr::new::<pyo3::exceptions::PyValueError, _>("Missing 'recipient_pid' argument")
-                })?;
-                let content = kwargs.and_then(|kw| kw.get_item("content").and_then(|v| v.extract().ok())).ok_or_else(|| {
-                    PyErr::new::<pyo3::exceptions::PyValueError, _>("Missing 'content' argument")
-                })?;
-                match self.send_ipc_message(sender_pid, recipient_pid, content) {
-                    Ok(_) => Ok("Message sent successfully".to_string()),
-                    Err(e) => Err(PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e)),
-                }
-            },
-            "allocate_memory" => {
-                let pid = kwargs.and_then(|kw| kw.get_item("pid").and_then(|v| v.extract().ok())).ok_or_else(|| {
-                    PyErr::new::<pyo3::exceptions::PyValueError, _>("Missing 'pid' argument")
-                })?;
-                let size = kwargs.and_then(|kw| kw.get_item("size").and_then(|v| v.extract().ok())).ok_or_else(|| {
-                    PyErr::new::<pyo3::exceptions::PyValueError, _>("Missing 'size' argument")
-                })?;
-                match self.allocate_memory(pid, size) {
-                    Ok(alloc_size) => Ok(format!("Allocated {} bytes of memory for process {}", alloc_size, pid)),
-                    Err(e) => Err(PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e)),
-                }
-            },
-            _ => Ok("Unknown task".to_string()),
-        }
-    }
+// Helper function to extract arguments from kwargs
+fn extract_arg<T: Clone + for<'a> FromPyObject<'a>>(kwargs: Option<&PyDict>, key: &str) -> PyResult<T> {
+    kwargs
+        .and_then(|kw| kw.get_item(key))
+        .ok_or_else(|| PyErr::new::<pyo3::exceptions::PyValueError, _>(format!("Missing '{}' argument", key)))
+        .and_then(|value| value.extract().map_err(|_| PyErr::new::<pyo3::exceptions::PyTypeError, _>(format!("Failed to extract '{}' as the required type", key))))
 }
 
 #[pymodule]
