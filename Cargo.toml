@@ -50,3 +50,7 @@ workspace = {
     members = ["sephos_interaction", "sephos_kernel", "sephos_ipc", "sephos_memory_manager", "sephos_scheduler"],
     default-members = ["sephos_interaction"]
 }
+
+[lib]
+name = "sephos"
+crate-type = ["cdylib"]
