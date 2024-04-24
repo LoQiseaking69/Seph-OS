@@ -3,43 +3,34 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn main() {
-    // Print rerun-if-changed instructions to ensure the build script is rerun only if necessary
     println!("cargo:rerun-if-changed=src/*");
     println!("cargo:rerun-if-changed=build.rs");
 
-    // Environment setup
     setup_environment();
-
-    // Compile Python extensions if needed
     compile_python_extensions();
-
-    // Build and check Rust dependencies
     build_rust_dependencies();
-
-    // Generate code or configuration files as necessary
     generate_code();
-
-    // Optionally, handle custom tasks such as setting up databases, etc.
     custom_setup_tasks();
-
-    // Validate everything is set up correctly
     validate_setup();
 }
 
 /// Set up required environment variables
 fn setup_environment() {
-    // Example: Set up an environment variable required for the system to locate Python scripts
     let python_path = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("python");
     env::set_var("PYTHONPATH", python_path.display().to_string());
     println!("cargo:warning=Python path set to {:?}", python_path);
+
+    let kernel_path = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("src/kernel");
+    env::set_var("KERNEL_PATH", kernel_path.display().to_string());
+    println!("cargo:warning=Kernel path set to {:?}", kernel_path);
 }
 
-/// Function to compile Python extensions using maturin or setuptools
+/// Compile Python extensions
 fn compile_python_extensions() {
     println!("cargo:warning=Compiling Python extensions...");
-    // Use maturin or a similar tool to build Python bindings
-    let status = Command::new("maturin")
-        .args(&["build", "--release"])
+    let status = Command::new("python")
+        .args(&["setup.py", "build_ext", "--inplace"])
+        .current_dir(env::var("PYTHONPATH").unwrap())
         .status()
         .expect("Failed to compile Python extensions");
 
@@ -48,10 +39,9 @@ fn compile_python_extensions() {
     }
 }
 
-/// Function to build/check Rust dependencies specifically
+/// Build/check Rust dependencies
 fn build_rust_dependencies() {
     println!("cargo:warning=Building/checking Rust dependencies...");
-    // Example of checking a custom rust tool or library
     let status = Command::new("cargo")
         .args(&["check"])
         .status()
@@ -62,23 +52,27 @@ fn build_rust_dependencies() {
     }
 }
 
-/// Generate code or configurations as needed
+/// Generate code or configurations
 fn generate_code() {
     println!("cargo:warning=Generating necessary code...");
-    // Placeholder for code generation logic
+    // Implement your code generation logic here, possibly including protobuf or other generators
 }
 
-/// Custom setup tasks specific to this project
+/// Custom setup tasks for the project
 fn custom_setup_tasks() {
-    // Placeholder for any specific setup tasks like setting up a database or config files
+    println!("cargo:warning=Setting up custom project tasks...");
+    // Placeholder for any specific setup tasks, such as configuring databases or other services
 }
 
-/// Validate that the setup is correct
+/// Validate the setup
 fn validate_setup() {
     println!("cargo:warning=Validating the setup...");
-    // Placeholder for setup validation logic
-    // Example: Check that all required environment variables are set
+    // Check if essential environment variables and paths are set
     if env::var("PYTHONPATH").is_err() {
         panic!("Required PYTHONPATH environment variable is not set.");
     }
+    if env::var("KERNEL_PATH").is_err() {
+        panic!("Required KERNEL_PATH environment variable is not set.");
+    }
+    // Additional validations can be added here to ensure that all components are ready
 }
