@@ -34,7 +34,7 @@ built = "0.4"
 
 [build]
 # Specify the path to the build script
-script = "build.rs"
+script = "Build.rs"
 
 # Include additional metadata for documentation and maintenance
 [package.metadata]
