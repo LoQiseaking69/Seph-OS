@@ -1,5 +1,6 @@
 # U-Boot Setup for SephOS on ZedBoard
-
+-------------------------------------
+![SEPHSfpga](
 This guide provides detailed instructions for configuring U-Boot to boot SephOS on the ZedBoard, which uses the Xilinx Zynq-7000 SoC. U-Boot is a versatile bootloader used in embedded systems to load and launch operating systems.
 
 ## Prerequisites
