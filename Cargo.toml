@@ -3,12 +3,11 @@ name = "sephOS"
 version = "0.1.0"
 edition = "2021"
 authors = ["Ant O, Greene <Reel0112358.13@proton.me>"]
-description = "A Rust-based interaction layer for SephOS, an AI-driven operating system."
+description = "A Rust-based interaction layer for SephOS, an AI-driven operating system with advanced file management capabilities."
 repository = "https://github.com/LoQiseaking69/SephOS/tree/main"
 license = "MIT/Apache-2.0"
 homepage = "https://github.com/LoQiseaking69/SephOS"
 
-# Set the Rust compiler to nightly for cutting-edge features
 rust-version = "nightly"
 
 [dependencies]
@@ -22,30 +21,24 @@ clap = "2.33"
 tokio = { version = "1.0", features = ["full"] }
 actix-web = "3.0"
 
-# Conditional compilation features
 [features]
 default = ["cli", "web"]
 cli = ["clap"]
 web = ["actix-web", "tokio"]
 
-# Build script configurations
 [build-dependencies]
 built = "0.4"
 
 [build]
-# Specify the path to the build script
 script = "Build.rs"
 
-# Include additional metadata for documentation and maintenance
 [package.metadata]
 maintained = true
 documentation = "https://github.com/LoQiseaking69/SephOS/wiki"
 
-# Post-build scripts can help with tasks like documentation generation or additional checks
 [package.metadata.scripts]
 post-build = "scripts/post_build_script.sh"
 
-# Configure workspace to manage multiple related packages if needed
 workspace = {
     members = ["sephos_interaction", "sephos_kernel", "sephos_ipc", "sephos_memory_manager", "sephos_scheduler"],
     default-members = ["sephos_interaction"]
