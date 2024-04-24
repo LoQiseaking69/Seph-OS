@@ -1,6 +1,6 @@
 # SephOS - AI-driven Operating System
 
-![SephOS](https://github.com/LoQiseaking69/SephOS/blob/main/SephOS.PNG)
+![SephOS](https://github.com/HermiTech-LLC/Seph-OS/blob/main/media/SephOS.PNG)
 
 SephOS is an advanced, AI-driven operating system meticulously designed to harness the strengths of both Python and Rust, offering a dual-layer architecture that prioritizes efficiency and robust system-level operations. The system features a Python-based OS kernel wrapper that simulates kernel functionalities and interfaces dynamically with a Rust-based interaction layer. This interaction layer efficiently manages low-level operations and hardware interfacing, making SephOS ideal for environments like the ZedBoard equipped with the Xilinx Zynq-7000 SoC, which demands tight integration between FPGA and CPU functionalities.
 
