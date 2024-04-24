@@ -6,35 +6,47 @@ authors = ["Ant O, Greene <Reel0112358.13@proton.me>"]
 description = "A Rust-based interaction layer for SephOS, an AI-driven operating system."
 repository = "https://github.com/LoQiseaking69/SephOS/tree/main"
 license = "MIT/Apache-2.0"
+homepage = "https://github.com/LoQiseaking69/SephOS"
 
-# Dependencies
+# Set the Rust compiler to nightly for cutting-edge features
+rust-version = "nightly"
+
 [dependencies]
 pyo3 = { version = "0.15", features = ["extension-module"] }
 simple_logger = "1.0"
 log = "0.4"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+anyhow = "1.0"
+clap = "2.33"
+tokio = { version = "1.0", features = ["full"] }
+actix-web = "3.0"
 
-# Optional dependencies can be added here
-[dependencies.serde]
-version = "1.0"
-features = ["derive"]
-
-[dependencies.serde_json]
-version = "1.0"
-
-# For working with files and I/O
-[dependencies.anyhow]
-version = "1.0"
-
-# Advanced command-line argument parsing
-[dependencies.clap]
-version = "2.33"
-
-# Additional features can be enabled as needed
+# Conditional compilation features
 [features]
 default = ["cli", "web"]
 cli = ["clap"]
 web = ["actix-web", "tokio"]
 
-# Build script
+# Build script configurations
 [build-dependencies]
 built = "0.4"
+
+[build]
+# Specify the path to the build script
+script = "build.rs"
+
+# Include additional metadata for documentation and maintenance
+[package.metadata]
+maintained = true
+documentation = "https://github.com/LoQiseaking69/SephOS/wiki"
+
+# Post-build scripts can help with tasks like documentation generation or additional checks
+[package.metadata.scripts]
+post-build = "scripts/post_build_script.sh"
+
+# Configure workspace to manage multiple related packages if needed
+workspace = {
+    members = ["sephos_interaction", "sephos_kernel", "sephos_ipc", "sephos_memory_manager", "sephos_scheduler"],
+    default-members = ["sephos_interaction"]
+}
