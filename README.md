@@ -1,48 +1,56 @@
-# SephOS -AI-driven operating system
-____________________________________________________________________
-![img](https://github.com/LoQiseaking69/SephOS/blob/main/SephOS.PNG)
-____________________________________________________________________
-SephOS is designed with a focus on robust and efficient system-level operations. It features a Python-based OS kernel wrapper and a Rust-based interaction layer, leveraging the strengths of both languages to deliver a unique operating system experience.
+# SephOS - AI-driven Operating System
 
-SephOS is designed with a focus on robust and efficient system-level operations, leveraging the strengths of Python and Rust to deliver a unique operating system experience. This includes support for ZedBoard with the Xilinx Zynq-7000 SoC, facilitating FPGA and CPU integrated functionalities.
+![SephOS](https://github.com/LoQiseaking69/SephOS/blob/main/SephOS.PNG)
+
+SephOS is an advanced, AI-driven operating system meticulously designed to harness the strengths of both Python and Rust, offering a dual-layer architecture that prioritizes efficiency and robust system-level operations. The system features a Python-based OS kernel wrapper that simulates kernel functionalities and interfaces dynamically with a Rust-based interaction layer. This interaction layer efficiently manages low-level operations and hardware interfacing, making SephOS ideal for environments like the ZedBoard equipped with the Xilinx Zynq-7000 SoC, which demands tight integration between FPGA and CPU functionalities.
 
 ## Features
-- **AI-Driven Core**: Utilizes advanced AI algorithms for system operations.
-- **Python OS Kernel Wrapper**: Simulates OS kernel functionalities.
-- **Rust Interaction Layer**: Interfaces with the Python wrapper efficiently.
-- **Extensible Architecture**: Ready for scalability and integration with FPGA.
-- **Rich Logging and Error Handling**: For reliable operation and ease of debugging.
+
+- **AI-Driven Core**: Incorporates advanced AI algorithms to optimize system operations and decision-making.
+- **Python OS Kernel Wrapper**: Provides a flexible and scriptable interface to simulate kernel functionalities.
+- **Rust Interaction Layer**: Ensures efficient and safe system interactions, bridging the high-level Python scripts with low-level hardware operations.
+- **Extensible Architecture**: Designed for scalability and ready for enhancements, including direct FPGA integrations for specialized processing tasks.
+- **Comprehensive Logging and Error Handling**: Facilitates debugging and ensures reliable operations through detailed logs and proactive error management.
 
 ## Getting Started
+
 ### Prerequisites
-- Rust (latest stable version)
-- Python (version 3.6 or higher)
-- Cargo (included with Rust installation)
-- ZedBoard with Xilinx Zynq-7000 SoC
+
+- **Rust**: Latest stable version.
+- **Python**: Version 3.6 or higher.
+- **Cargo**: Included with Rust installation.
+- **ZedBoard with Xilinx Zynq-7000 SoC**.
 
 ### Installation
-1. **Clone the Repository**
+
+1. **Clone the Repository**:
    ```bash
    git clone https://github.com/LoQiseaking69/SephOS.git
    cd SephOS
    ```
-2. **Set Up the Python Environment**
-   - Use a virtual environment.
-   - Install required Python packages.
-3. **Compile the Rust Project**
-   - Navigate to the Rust project directory.
-   - Run `cargo build --release`.
+
+2. **Set Up the Python Environment**:
+   - Recommend using a virtual environment.
+   - Install required Python packages using `pip install -r requirements.txt` (ensure this file is complete).
+
+3. **Compile the Rust Project**:
+   - Navigate to the Rust directory.
+   - Execute `cargo build --release` to compile the modules.
 
 ### Configuration
-- Set `SEPHOS_PATH` to the location of `SephOS.py`.
-- Optional: Set `KERNEL_LOG_PATH` to specify the log file location.
+
+- **Environment Variables**:
+  - `SEPHOS_PATH`: Set to the directory containing `SephOS.py`.
+  - `KERNEL_LOG_PATH`: Optional, specifies the path for kernel operation logs.
 
 ### Custom Bootloader Setup for ZedBoard
-- **U-Boot Configuration**: Compile and configure U-Boot for ZedBoard.
 
+- **U-Boot Configuration**: Follow the detailed instructions provided in `/docs/uboot_setup.md` to compile and configure U-Boot specifically for ZedBoard.
 
 ## Contributing
-Contributions are welcome! Check our contributing guidelines for more details.
+
+We encourage contributions! Please refer to `CONTRIBUTING.md` for detailed instructions on how to contribute, report issues, and submit pull requests.
 
 ## Versioning
-We use [SemVer](http://semver.org/). For versions available, see the [tags on this repository](https://example.com/sephos/tags).
+
+SephOS adheres to [Semantic Versioning (SemVer)](http://semver.org/). For a list of available versions, see the [tags on this repository](https://example.com/sephos/tags).
