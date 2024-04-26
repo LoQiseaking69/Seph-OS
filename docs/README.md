@@ -1,6 +1,6 @@
 # SephOS: Advanced AI-Driven Operating System
 
-![SephOS](https://github.com/HermiTech-LLC/Seph-OS/blob/main/media/SephOS.PNG)
+![SephOS](https://github.com/HermiTech-LLC/Seph-OS/blob/main/SephOS.PNG)
 
 SephOS redefines the landscape of operating systems by integrating the robust and secure capabilities of Rust with the flexibility and dynamism of Python. This hybrid operating system is designed to optimize complex operations in environments that benefit from the accelerated processing power of FPGAs, such as the ZedBoard equipped with the Xilinx Zynq-7000 SoC.
 
