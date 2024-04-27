@@ -21,6 +21,9 @@ Ensure you have the latest stable versions of the following:
 - **Python** (version 3.6 or higher)
 - **Cargo** (typically included with Rust)
 
+> [!IMPORTANT]  
+> This project is currently in a very early development/experimental stage. There are a lot of unimplemented/broken features at the moment. Contributions are welcome to help out with the progress!
+
 ### Setup
 
 1. **Clone the Repository**:
