@@ -1,226 +1,193 @@
-# SephOS Platform Architecture
+# SephOS Integrated Platform Architecture
 
-**Status:** Target architecture / implementation plan  
-**Project:** SephOS — a general-purpose graphical operating system with security, software-development, and robotics workspaces.
+**Status:** Target architecture grounded in the current repository audit.
 
-## 1. Product definition
+## 1. Preserve the project's identity
 
-SephOS is intended to become a bootable, general-purpose desktop operating system rather than remain only a Rust interaction layer. It should support ordinary personal-computing tasks while providing first-class, integrated environments for:
+SephOS began as a hybrid Rust/Python, AI-oriented systems project with Rust kernel-subsystem prototypes, a Python orchestration layer, a Tkinter operations UI and a Zynq-7000/ZedBoard FPGA target. The new direction expands this foundation; it does not erase it.
 
-- **Security:** hardened system configuration, isolation, encryption, key management, auditability, incident-response tooling, and controlled security-testing environments.
-- **Development:** native toolchains, reproducible builds, containers/VMs, IDE integrations, Git workflows, SDKs, and local AI-assisted development.
-- **Robotics:** device discovery, serial/CAN/USB access, ROS 2 interoperability, simulation, telemetry, hardware-in-the-loop workflows, and native Tulpa tooling where available.
+The target is a general-purpose operating system that can run on ordinary PCs and selected embedded systems, with one coherent desktop/service model and specialized workspaces:
 
-The initial practical implementation should be a **Linux-based operating-system distribution with a custom SephOS desktop and system services**, not a new kernel. This delivers broad hardware support, mature drivers, existing security primitives, and a realistic path to bootable images. A custom kernel can be evaluated later as a separate research track.
+- **General desktop:** files, applications, networking, user/session management, settings, accessibility and updates.
+- **Security:** verified boot, encryption, policy enforcement, sandboxing, key management, auditing and isolated testing environments.
+- **Development:** native toolchains, Git, debuggers, reproducible builds, containers/VMs and hardware-development tools.
+- **Robotics:** device discovery, serial/USB/CAN, ROS 2, simulation, telemetry, HIL and actuator-safety controls.
+- **AI-assisted operations:** local or remote model integration for diagnostics, help, development and workflow assistance, mediated through explicit permissions and auditable APIs.
+- **FPGA/embedded:** Zynq-7000/ZedBoard, U-Boot, Vivado and FPGA workflows remain first-class alongside general PCs.
+- **ICP distribution:** certified release metadata and content-addressed OS artifacts, verified by a local bootstrap.
 
-## 2. Boot and deployment model
+## 2. What the existing code actually provides
 
-SephOS must have two independent boot/deployment paths that converge on the same verified OS image and userspace.
+The repository is a prototype foundation, not a bootable OS kernel. The current Rust modules use the standard library, heap collections, channels and host file APIs. They are useful for prototyping service semantics but do not yet implement CPU context switching, page tables, interrupt handling, device drivers, a VFS, process isolation or a freestanding boot path.
 
-### A. Conventional local boot
+| Existing component | Current function | Evolution |
+|---|---|---|
+| src/rust/Kernel/Kernel.rs | PyO3-facing task dispatcher for scheduling, IPC, memory and file operations | Stabilize as Rust service facade; later split host backend from freestanding interfaces |
+| scheduler.rs | In-memory priority queue and process records | Validate state/queue semantics; later implement scheduler abstraction and architecture-specific context switching |
+| ipc.rs | In-process channels keyed by numeric process IDs | Define typed, bounded IPC protocol; host transport first, kernel IPC later |
+| memory_manager.rs | Per-ID Vec<u8> allocations in a map | Keep as test backend; define allocator interfaces before physical/virtual page allocation |
+| file.rs | Host filesystem read/write/delete wrappers | Evolve into VFS/storage service API with mount roots and path permissions |
+| src/python/core/SephOS.py | Typer CLI, configuration, logging and CFFI declarations | Preserve Python for high-level operator/automation layer; standardize Rust binding |
+| src/python/ui/UI.py | Tkinter operations screen calling localhost HTTP endpoints | Evolve into system dashboard prototype; move privileged calls to authenticated local IPC |
+| src/python/core/FPGAdev.py | Vivado TCL generation and Cocotb workflow invocation | Preserve as FPGA developer-workspace automation; repair generation and test flows |
+| docs/uboot_setup.md | Zynq/ZedBoard U-Boot and SD-card boot instructions | Retain as embedded boot path and integrate with signed release/update model |
+| src/rust/device/FPGA.rs | Empty placeholder | Implement only after hardware abstraction and board/device API are defined |
 
-- x86_64 UEFI boot as the first supported PC target.
-- GPT partitioning and an EFI System Partition.
-- Signed EFI bootloader and signed kernel/initramfs.
-- Secure Boot support where platform firmware permits enrollment of the SephOS signing key.
-- A/B or otherwise atomic system updates with rollback.
-- Recovery environment and USB installer/live image.
-- ARM64 UEFI/SBC support as a subsequent hardware target.
-- Hardware discovery and driver selection at install/first boot; no claim of universal hardware compatibility without a tested device matrix.
+### Current integration gaps
 
-### B. ICP-assisted network boot and image delivery
+Static inspection found issues that must be resolved before claiming a working end-to-end build:
 
-“Boot from ICP” should mean that the Internet Computer (ICP) network hosts authenticated release metadata and OS image artifacts, and a small local boot environment retrieves and verifies them. ICP is not itself a PC firmware, CPU, block device, or replacement for UEFI.
+- The PyO3 facade's calls/signatures do not consistently match the visible scheduler, IPC and memory-manager APIs.
+- The Python CFFI layer expects native symbols for hardware initialization, shutdown and service control that are not implemented in the inspected Rust module.
+- The Python UI expects HTTP routes that are not present in the inspected source.
+- Cargo declares workspace members absent from the inspected tree, and build-script configuration does not cleanly align with src/build/Build.rs.
+- The build script invokes nested Cargo checks and probes localhost PostgreSQL; ordinary compilation should not require an external database.
+- The Rust scheduler, memory and IPC prototypes use host facilities; they are not kernel process scheduling, virtual memory or cross-process IPC.
+- FPGA TCL generation has a literal project-name placeholder in the bitstream command and hardcodes a Zynq-7000 part.
 
-Proposed flow:
+These are static-review observations. No successful build or hardware test is asserted. See FOUNDATION_AUDIT.md for detail.
 
-1. Firmware starts a locally installed UEFI network-capable loader or a USB bootstrap image.
-2. The bootstrap obtains network configuration and locates the configured SephOS release canister.
-3. It fetches a release manifest and artifact chunks from the canister's certified HTTP interface.
-4. The bootstrap verifies the manifest's release signature against a public key pinned locally or enrolled by the administrator.
-5. It verifies each downloaded artifact/chunk against cryptographic hashes in the manifest.
-6. It boots the verified kernel/initramfs or installs the verified image to local storage.
-7. The system records the release identity and verification result.
+## 3. Two execution tracks, one OS product
 
-**Critical trust rule:** ICP certification proves properties of canister-served data; it does not replace SephOS release signing. A compromised release key, compromised build pipeline, or maliciously approved release remains a supply-chain risk. Keep signing keys offline or in a controlled HSM, publish reproducible build attestations, and support key rotation/revocation.
+### Track A — deployable general-purpose system
 
-**Availability rule:** local boot must work without ICP, DNS, or internet access. Cache verified releases locally and provide signed USB recovery media. Never make a live blockchain query a prerequisite for every normal boot.
+Build a bootable, reproducible reference image using a mature Linux LTS kernel and existing hardware drivers. This is the first route to a useful graphical OS on ordinary PCs.
 
-**Security rule:** never execute an image merely because a canister returned it. Verify signatures, hashes, version policy, rollback policy, and hardware compatibility before installation or boot.
+SephOS owns the desktop experience, Rust service APIs, security policy integration, AI orchestration, development/robotics/FPGA workspaces, package profile and ICP distribution tooling. Existing Rust/Python prototypes are adapted into these services rather than discarded.
 
-### C. Release manifest
+### Track B — native SephOS kernel research
 
-A release manifest should include at minimum:
+Continue the Rust kernel direction as a real freestanding systems project. First define kernel-facing traits and hardware-independent data structures; then add target-specific boot, memory, interrupt, scheduling, IPC and driver implementations.
 
-- product and channel (stable, testing, recovery)
-- semantic version and monotonically increasing release sequence
-- supported architecture and minimum hardware requirements
-- kernel, initramfs, root filesystem and installer artifact names
-- SHA-256 or stronger artifact digests
-- signing-key identifier and detached signature
-- build provenance / source commit / reproducible-build attestation references
-- minimum permitted version and rollback policy
-- release notes and revocation status
+The existing host-side Rust modules become reference implementations and test doubles. They are not copied wholesale into a no_std kernel: std synchronization, heap collections, host filesystem APIs and PyO3 cannot simply be assumed in a freestanding environment.
 
-Use content-addressed artifacts and chunked downloads so interrupted network delivery can resume safely.
+The long-term product can offer a SephOS-native kernel on validated hardware while retaining a Linux-based compatibility/deployment edition where broad device support is more important. This preserves kernel ambition without making a usable PC OS dependent on writing every driver first.
 
-## 3. System architecture
+## 4. Hardware and boot topology
 
-Recommended initial stack:
+### x86-64 PC
+- UEFI firmware and GPT/EFI System Partition.
+- Signed boot manager and verified kernel/base image.
+- Initial validation: QEMU/OVMF, then a documented set of physical PCs.
+- ACPI, PCIe, NVMe/SATA, USB, graphics, audio, networking, Wi-Fi and power management against a hardware matrix.
+- Secure Boot enrollment, disk encryption, recovery and atomic update/rollback.
 
-| Layer | Initial implementation |
-|---|---|
-| Firmware interface | UEFI |
-| Bootloader | systemd-boot or GRUB, signed for Secure Boot |
-| Kernel | Supported Linux LTS kernel |
-| Initramfs | Dracut or mkinitcpio, with measured and verified boot integration |
-| Base system | Immutable or image-based Linux root with atomic updates |
-| Service manager | systemd |
-| Desktop | Wayland compositor and a custom SephOS shell; KDE Plasma is a practical starting desktop |
-| System control plane | Rust services with narrow, authenticated IPC |
-| Package/build layer | Reproducible package recipes, signed repositories, Flatpak/OCI for applications |
-| ICP integration | Rust release client plus canister interface and certified artifact delivery |
-| Installer | UEFI-aware installer with disk encryption and recovery provisioning |
+### ARM64 and embedded
+- Preserve the existing Zynq-7000/ZedBoard/U-Boot target.
+- Add ARM64 UEFI and/or U-Boot board ports according to hardware.
+- Board-specific device trees, firmware, boot media and peripheral support.
+- Keep FPGA bitstreams and programmable-logic designs as signed, versioned artifacts associated with compatible board profiles.
+- Share service contracts and user-facing workspaces where platform capabilities allow.
 
-The desktop should be modular: shell, settings, notifications, app launcher, workspace manager, and hardware dashboard. Avoid coupling privileged system services to the graphical shell.
+### ICP-assisted boot and deployment
 
-## 4. Specialized workspaces
+The local bootstrap retrieves and verifies release metadata and images. ICP is a decentralized release/artifact distribution substrate, not the machine's CPU, motherboard firmware or execution environment for a bare-metal PC.
 
-### Security workspace
+1. UEFI or U-Boot starts a local signed bootstrap; USB recovery is always available.
+2. Bootstrap retrieves a certified release manifest and content-addressed chunks from an ICP canister.
+3. Bootstrap verifies ICP response certification as appropriate to the canister interface.
+4. It independently verifies the SephOS release signature using a locally pinned trust root.
+5. It checks architecture/board profile, version sequence, rollback policy, revocation and artifact hashes.
+6. Only verified compatible images are installed or booted.
+7. The bootstrap caches verified artifacts for disconnected operation.
 
-- Full-disk encryption (LUKS2) and secure key handling.
-- Secure Boot and measured-boot status reporting.
-- Least-privilege service model, mandatory access control (SELinux or AppArmor), and firewall defaults.
-- Sandboxed analysis environments and disposable virtual machines.
-- Vulnerability and configuration assessment tools with explicit authorization boundaries.
-- Tamper-evident local audit logs and exportable incident bundles.
-- Secret storage backed by OS keyring and hardware security modules/TPM where available.
+For PCs, network retrieval can use UEFI HTTP/PXE-capable firmware or a small local bootstrap environment. For ZedBoard, U-Boot can load locally staged artifacts or use a network-capable retrieval path; do not assume a stock U-Boot build implements ICP-specific certification or HTTPS behavior. A capable local retrieval agent may stage verified artifacts for U-Boot.
 
-Security tools must be isolated from the host by default. Offensive testing functions should require explicit scope and authorization; they must not silently scan external systems.
+## 5. Software layers
 
-### Development workspace
+| Layer | Responsibilities | Foundation / strategy |
+|---|---|---|
+| Firmware/boot | UEFI, U-Boot, board initialization, signed boot artifacts | Extend docs/uboot_setup.md; add x86-64 UEFI path |
+| Kernel/hardware | CPU, memory, interrupts, scheduling, drivers, VFS | Mature Linux backend first; freestanding Rust kernel track in parallel |
+| Rust system core | Typed APIs, IPC contracts, device broker, update and policy services | Evolve current Rust modules behind stable interfaces |
+| Python orchestration | CLI, automation, FPGA workflows, diagnostics and AI workflows | Preserve Python; privileged operations stay in Rust services |
+| Graphical shell | Desktop, launcher, files, settings, system dashboard | Tkinter remains prototype; select production Wayland toolkit/shell |
+| Specialized workspaces | Security, development, robotics and FPGA environments | Modular applications/services with explicit permissions |
+| ICP delivery | Release registry, signed manifests, artifact chunks and bootstrap client | Dedicated canister and Rust client components |
 
-- Rust, C/C++, Python, JavaScript/TypeScript and common build systems.
-- Git and SSH agent integration with protected key storage.
-- OCI containers and virtual machines with resource limits.
-- Reproducible build environment and signed software provenance.
-- SDK manager, terminal, debugger, profiling, serial console and device log viewer.
-- APIs for system services, IPC and desktop extensions.
+The production UI should not depend on the current Tkinter window being the final desktop. Tkinter is useful as a proof-of-concept operations console; a full desktop needs a Wayland-native shell or established desktop foundation with SephOS-owned integration.
 
-### Robotics workspace
+## 6. AI system layer
 
-- USB, serial, Bluetooth, Ethernet, CAN and supported GPIO device discovery.
-- Permission broker for device access; no blanket root access for robotics applications.
-- ROS 2 support through distro packages and tested middleware configurations.
-- Visualization, telemetry, bag recording/playback and diagnostics.
-- Simulation integration (e.g. Gazebo) as optional installable components.
-- Hardware-in-the-loop test runner with explicit device and actuator safety interlocks.
-- Tulpa language/runtime integration as an optional first-party SDK, not a hard dependency of the OS.
+Retain the original AI-driven system objective:
+- Local assistant for system help, diagnostics, log interpretation and user workflows.
+- Developer assistant for code navigation, build/test explanations and tool orchestration.
+- Robotics assistant for telemetry interpretation, simulation setup and test-plan generation.
+- FPGA assistant for project setup, synthesis/verification reports and hardware workflow automation.
+- Optional local and remote model backends, with offline operation for core OS functions.
 
-Robotics safety: default to simulation or disconnected-actuator mode. Physical actuation requires an explicit operator enable, device identity checks, emergency-stop handling, and application-level limits.
+AI agents run unprivileged. Privileged actions are requested through typed system APIs, policy checks, user confirmation where appropriate and audit events. Model output is never authorization or executable shell input.
 
-## 5. Security and update invariants
+## 7. Security and update invariants
 
-1. No unsigned kernel, initramfs, base image, or privileged system extension is accepted in the production channel.
-2. User applications do not receive ambient root privileges.
-3. Updates are atomic, verified before activation, and recoverable by rollback.
-4. ICP availability is not a security boundary or an availability dependency for local boot.
-5. Secrets and release-signing private keys are never embedded in the OS image or public canisters.
-6. All network-delivered artifacts are authenticated and hash-verified before use.
-7. System services expose narrow, versioned IPC interfaces and validate every request.
-8. Security and robotics audit events include timestamps, component identity, and relevant release/device identifiers.
+1. Privileged services are separate from the desktop and Python orchestration processes.
+2. IPC is typed, authenticated, bounded and permission-checked; numeric PID labels alone are not authentication.
+3. Applications receive explicit device, filesystem, network and secret permissions.
+4. Production boot artifacts and releases are signed; network artifacts are hash-verified.
+5. ICP certification does not replace release signatures or a locally trusted root key.
+6. Updates are atomic, rollback-aware and recoverable from offline media.
+7. FPGA bitstreams and firmware updates are signed, board-specific and compatibility-checked.
+8. Robotics actuator access is disabled by default and subject to safety interlocks.
+9. AI-generated actions are mediated by the same policy system as any other application.
+10. Signing private keys are never stored in the public repository, OS image or ICP canister.
 
-## 6. Repository evolution
+## 8. Repository evolution
 
-The current repository contains a Rust package named `sephOS` (version 0.1.0) whose manifest describes an AI-driven interaction layer and declares workspace members for kernel, IPC, memory management, scheduler, and interaction. The manifest alone does not establish that these components are implemented or that the project is currently a bootable OS.
-
-Recommended target layout (introduce incrementally; do not create empty pretend-kernel components):
+Do not delete or rename the existing source tree as a first step. Stabilize it, then migrate behind explicit interfaces:
 
 ```text
 Seph-OS/
-├── docs/
-│   ├── ARCHITECTURE.md
-│   ├── BOOT_AND_ICP.md
-│   ├── SECURITY_MODEL.md
-│   ├── ROBOTICS_PLATFORM.md
-│   └── ROADMAP.md
-├── distro/
-│   ├── image/                 # image build definitions
-│   ├── installer/             # installer and recovery media
-│   └── packages/              # SephOS packages and desktop shell
+├── Cargo.toml
+├── src/
+│   ├── rust/Kernel/              # current prototype; stabilize and split by backend
+│   ├── rust/device/              # hardware abstraction and board adapters
+│   ├── python/core/              # CLI, orchestration and FPGA automation
+│   └── python/ui/                # current UI prototype
 ├── boot/
-│   ├── uefi/                  # signed bootstrap / network image client
-│   └── manifests/             # manifest schema and examples
-├── canisters/
-│   └── release_registry/      # ICP release metadata and artifact service
+│   ├── uefi/                     # x86-64 bootstrap and image verification
+│   ├── uboot/                    # embedded boot integration
+│   └── manifests/                # signed release manifest schema
 ├── crates/
-│   ├── sephos-core/           # unprivileged shared types and APIs
-│   ├── sephos-ipc/            # authenticated IPC client/server
-│   ├── sephos-update/         # verified atomic update orchestration
-│   ├── sephos-icp/            # ICP release and artifact client
-│   ├── sephos-security/       # security status and policy interfaces
-│   └── sephos-robotics/       # device discovery and robotics adapters
-├── desktop/
-│   └── shell/                 # graphical shell and workspace UX
-├── tests/
-│   ├── boot/
-│   ├── update/
-│   └── hardware/
-└── Cargo.toml
+│   ├── sephos-api/               # shared typed service contracts
+│   ├── sephos-host/              # host/Linux service backend
+│   ├── sephos-kernel-core/       # freestanding-compatible abstractions
+│   ├── sephos-ipc/               # bounded, authenticated IPC
+│   ├── sephos-storage/           # VFS/storage interfaces and adapters
+│   ├── sephos-device/            # device discovery and permission broker
+│   ├── sephos-update/            # signed atomic update and rollback
+│   └── sephos-icp/               # ICP release/artifact client
+├── desktop/shell/                # production graphical shell
+├── workspaces/
+│   ├── security/
+│   ├── development/
+│   ├── robotics/
+│   └── fpga/
+├── canisters/release_registry/
+├── docs/
+└── tests/
+    ├── unit/
+    ├── integration/
+    ├── boot/
+    ├── security/
+    └── hardware/
 ```
 
-Preserve existing code and migrate one subsystem at a time. Do not rename or delete existing crates until their contents and dependencies have been audited.
+This is a target layout, not a request to create empty placeholder crates. Migrate one tested subsystem at a time.
 
-## 7. Phased implementation roadmap
+## 9. Engineering sequence
 
-### Phase 0 — repository and hardware audit
-- Inventory all tracked files, crate boundaries, build scripts, licenses, and current CI.
-- Establish the actual implemented status of the declared kernel/IPC/memory/scheduler components.
-- Define supported hardware: initially x86_64 UEFI virtual machines and a small set of physical reference PCs.
-- Produce threat model, boot flow, update model, and acceptance tests.
+1. Stabilize the foundation: fix Rust/PyO3 API mismatches, Python FFI contract, build metadata and UI service mismatch; add unit tests and reproducible CI.
+2. Define interfaces: formalize process, memory, IPC, filesystem, device, logging and permission contracts. Preserve host implementations as testable backends.
+3. Boot a reference PC image: x86-64 UEFI, first in QEMU/OVMF, with networking, persistent storage, recovery and a graphical session.
+4. Bring the existing UI forward: convert the operations console into a system dashboard prototype; implement production shell and service IPC.
+5. Integrate security and development workspaces: signed updates, encryption, sandboxing, toolchains, containers/VMs and debugging.
+6. Bring forward embedded/FPGA: validate ZedBoard U-Boot path, repair FPGA automation and establish board profiles; add ARM64 targets.
+7. Deliver robotics and AI services: device broker, ROS 2/simulation/HIL and policy-mediated AI assistant.
+8. Deliver ICP boot/distribution: canisters, manifest signing, content-addressed chunks, bootstrap retrieval, offline cache and adversarial tests.
+9. Advance native kernel: implement freestanding Rust components and architecture-specific hardware support behind validated contracts.
 
-### Phase 1 — bootable baseline
-- Build a reproducible x86_64 live/install image.
-- Boot in QEMU/OVMF and on reference UEFI hardware.
-- Add disk encryption, signed boot chain, networking, persistent storage, desktop session, and recovery mode.
-- Publish checksums and signed release metadata.
+## 10. Definition of done
 
-### Phase 2 — graphical OS and system services
-- Build the SephOS shell and system settings.
-- Implement authenticated Rust system services and privilege boundaries.
-- Add atomic updates, rollback, diagnostics, and app installation.
-- Add security workspace baseline.
+SephOS is a general-purpose bootable OS only when it can boot and recover on documented PC hardware, install and update offline, provide a stable graphical desktop and ordinary application workflow, enforce privilege and storage protections, and pass repeatable tests.
 
-### Phase 3 — developer and robotics environments
-- Ship curated development toolchains and container/VM support.
-- Add hardware discovery and permission brokering.
-- Integrate ROS 2, simulation and hardware-in-the-loop test workflows.
-- Add Tulpa SDK/runtime integration where compatible.
-
-### Phase 4 — ICP release infrastructure
-- Implement release-registry and artifact canisters.
-- Publish signed manifests and content-addressed image chunks.
-- Implement UEFI/USB bootstrap retrieval, signature verification, resumable downloads and local cache.
-- Test hostile network, unavailable canister, corrupted chunks, stale manifests, revoked keys and rollback attempts.
-
-### Phase 5 — broader hardware support
-- Expand the hardware compatibility matrix.
-- Add ARM64 UEFI and selected SBC targets.
-- Validate Secure Boot enrollment, suspend/resume, graphics, Wi-Fi, Bluetooth, audio, storage and robotics peripherals.
-
-## 8. Definition of done
-
-SephOS should not be called a general-purpose bootable OS until it can:
-
-- boot from a signed USB installer and local UEFI disk on documented hardware;
-- install and recover without an ICP connection;
-- optionally retrieve a release through ICP and verify it before boot/install;
-- provide a stable graphical desktop and ordinary application workflow;
-- enforce disk encryption, privilege separation and signed updates;
-- run documented developer workflows;
-- discover and safely broker supported robotics devices;
-- pass automated VM boot, update, rollback, recovery and security tests.
-
-## 9. Immediate engineering decision
-
-Build the first release as a **Linux-based, image-oriented x86_64 UEFI distribution** with a custom SephOS graphical shell and Rust control-plane services. Treat ICP as a certified, content-addressed release and network-boot distribution layer—not as a replacement for firmware, a CPU, or the local boot chain. This is the shortest credible path to the requested product while preserving a later path toward deeper kernel ownership.
+The ICP path is complete only when a bootstrap can retrieve a release, verify its certification/signature/hashes and boot or install it safely. Embedded support is complete only for board profiles with tested boot, drivers and recovery. Security, robotics and AI features require their own acceptance tests; feature names alone do not establish implementation.
