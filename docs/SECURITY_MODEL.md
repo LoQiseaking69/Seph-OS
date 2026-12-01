@@ -1,42 +1,51 @@
 # SephOS Security Model
 
-## Security objectives
+## Objectives
 
-Protect system integrity, user data, credentials, development secrets, robotics hardware and the boot/update chain against malicious applications, compromised dependencies, hostile networks and unauthorized local access.
+Protect system integrity, user data, credentials, development secrets, FPGA firmware/bitstreams, robotics hardware and the boot/update chain against malicious applications, compromised dependencies, hostile networks and unauthorized local access.
 
-## Baseline controls
+## Current foundation and required transition
 
-- UEFI Secure Boot with documented key enrollment and recovery.
-- Verified kernel, initramfs and immutable/verified root image.
-- Full-disk encryption using LUKS2; recovery keys handled separately from normal login credentials.
-- SELinux or AppArmor enforcing policy.
-- systemd service hardening, capability minimization, syscall filtering and read-only paths where practical.
-- nftables firewall with conservative defaults.
-- Application sandboxing and explicit permission grants.
-- Signed package repositories and atomic OS updates with rollback.
-- TPM-backed measurements and attestation as optional hardware-dependent controls.
-- Centralized audit events with protected retention and export.
+The current Rust IPC prototype uses in-process channels indexed by numeric process IDs; the memory manager uses host Vec allocations; and file operations call the host filesystem directly. These are prototype service semantics, not production OS isolation or kernel-enforced permissions. Before they are exposed to applications, replace PID-as-identity assumptions with authenticated caller credentials, bounded protocols, resource ownership checks and explicit policy enforcement.
+
+The Python CLI/UI and future AI assistant are unprivileged clients. They must not gain system authority by virtue of being Python code, a local HTTP client or an AI model.
+
+## Target controls
+
+- UEFI Secure Boot for supported PC firmware and a documented signed boot chain for embedded targets.
+- Verified kernel, initramfs, root image and recovery artifacts.
+- Full-disk encryption and separately handled recovery keys.
+- SELinux/AppArmor or equivalent enforcing access control in the deployable Linux backend.
+- Service hardening, minimal capabilities, syscall filtering and read-only paths where practical.
+- Default-deny firewall policy and explicit network permissions.
+- Sandboxed applications, disposable analysis VMs and scoped security workspaces.
+- TPM-backed measurements/attestation where hardware supports it.
+- Protected audit logs and exportable incident bundles.
+- Signed, board-specific FPGA bitstreams and firmware update artifacts.
 
 ## Privilege boundaries
 
-The graphical shell runs unprivileged. Privileged operations are exposed through small Rust system services over authenticated, versioned IPC. Services validate caller identity, arguments, resource ownership and authorization policy. No general-purpose shell endpoint should be exposed as a privileged API.
+The graphical shell, Python orchestration, AI agents and ordinary applications run without ambient root privileges. Privileged operations are exposed through small Rust services with typed, versioned, authenticated IPC. Every request validates caller identity, arguments, authorization, resource ownership and rate/size limits.
 
-Device access is brokered per device and per application. Robotics applications do not receive blanket root access.
+A local HTTP API, if retained, must bind narrowly, authenticate callers, validate requests and avoid arbitrary filesystem paths or shell execution. The current UI's unauthenticated localhost endpoint assumptions must not become the production security boundary.
 
-## Software supply chain
+## AI policy boundary
 
-- Pin dependencies and generate SBOMs.
-- Use reproducible build pipelines where possible.
-- Sign release artifacts and publish provenance.
+AI can explain, recommend, diagnose and prepare operations. It cannot authorize itself. High-impact operations—system changes, credential access, network scans, firmware flashing, package installation and physical actuation—must pass explicit policy checks and user confirmation appropriate to the risk. All privileged actions are auditable.
+
+## Supply chain and ICP
+
+- Pin dependencies, generate SBOMs and record source commits.
+- Use reproducible builds where practical.
+- Sign release artifacts and publish build provenance.
 - Separate build, test and release credentials.
-- Scan dependencies and build artifacts.
-- Require review and tests before stable release.
-- Never store private release-signing keys in source control, container images or ICP canisters.
+- Keep signing private keys outside source control, images and ICP canisters.
+- Verify ICP response certification, release signatures, artifact hashes, target compatibility and rollback policy independently.
 
-## ICP-specific trust boundaries
+## Robotics and FPGA safety
 
-Canister certification authenticates canister-served data under ICP's model; it does not establish that the OS image is benign. SephOS must independently verify its release signature, hashes, release sequence, architecture and revocation state. A trusted local root key is required.
+Device access is granted per device and application. Actuator access defaults to disabled until an operator enables a validated control session. FPGA/firmware updates require board identity, compatible image metadata, integrity verification and recovery strategy. OS-level controls do not by themselves confer functional-safety certification.
 
-## Security testing
+## Verification
 
-Automate tests for boot tampering, update rollback, signature failure, IPC authorization, sandbox escape resistance, secret exposure, dependency integrity and recovery. Document limitations and supported hardware; do not claim measured boot or Secure Boot enforcement unless verified on the target platform.
+Automate tests for boot tampering, update rollback, IPC authorization, sandbox boundaries, secret exposure, dependency integrity, device permissions, invalid FPGA artifacts and recovery. Do not claim Secure Boot, measured boot, isolation or hardware safety on targets until the corresponding behavior is tested and documented.
