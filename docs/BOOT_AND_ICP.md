@@ -1,94 +1,78 @@
 # SephOS Boot and ICP Delivery Design
 
-## Objective
+SephOS retains its existing embedded U-Boot direction while adding conventional PC boot and ICP-assisted distribution. These are platform-specific boot adapters that converge on signed, versioned SephOS releases and a common userspace/service model.
 
-Support both ordinary local PC boot and an optional ICP-assisted network boot / installation path using the same signed release artifacts.
+## 1. Conventional PC boot (x86-64)
 
-## Traditional UEFI boot
+1. UEFI firmware starts the signed SephOS boot manager from the EFI System Partition.
+2. Secure Boot validates the signed boot components according to the enrolled trust chain.
+3. The boot manager loads a compatible kernel and initramfs.
+4. The initramfs verifies the root image and unlocks encrypted storage through the configured key flow.
+5. The system starts the SephOS service layer and graphical environment.
 
-1. UEFI firmware loads a signed boot manager from the EFI System Partition.
-2. Secure Boot validates the boot manager and, where configured, the kernel and boot artifacts.
-3. The boot manager loads the kernel and initramfs.
-4. The initramfs verifies the root image / verity metadata and unlocks encrypted storage using the configured key flow.
-5. The system starts the verified base image and graphical session.
+The first validation target is QEMU/OVMF, followed by a published list of physical PCs. A USB installer/live/recovery image is mandatory. Local boot must work without ICP or internet access.
 
-Provide a USB live image and recovery environment. The installed system must boot without network connectivity.
+## 2. Embedded boot (existing ZedBoard path)
 
-## ICP-assisted boot
+The repository already documents U-Boot startup for the Xilinx Zynq-7000 ZedBoard, including the FSBL, optional FPGA bitstream, SD-card boot media and U-Boot boot arguments. Preserve and validate this path rather than replacing it with a PC-only UEFI design.
 
-ICP does not execute a PC bootloader and is not a firmware interface. The local UEFI bootstrap is the executable trust boundary. It contacts an ICP canister only to obtain release metadata and artifact bytes.
+Future embedded boot adapters should support:
+- Zynq-7000/ZedBoard as the initial retained reference target.
+- Board-specific FSBL/firmware, device tree, U-Boot configuration and FPGA bitstream.
+- ARM64 UEFI or U-Boot on additional boards where supported.
+- Signed board profiles that bind image, architecture, firmware, device tree and bitstream compatibility.
 
-1. Start a signed local UEFI network bootstrap or a signed USB bootstrap.
-2. Resolve the configured release canister through a pinned configuration.
-3. Retrieve a certified release manifest and artifact chunks.
-4. Verify canister response certification according to the ICP interface used.
-5. Verify the detached SephOS release signature against a locally trusted public key.
-6. Enforce product, architecture, channel, sequence, expiry and rollback policy.
-7. Verify every artifact chunk and the complete assembled artifact against manifest digests.
-8. Boot or install only after all required verification succeeds.
-9. Store verified artifacts in a local cache for offline recovery.
+The existing guide is a configuration document, not evidence that a current SephOS image has successfully booted on the board. Record actual hardware tests separately.
 
-The bootstrap must fail closed on signature mismatch, digest mismatch, unsupported architecture, revoked signing key, forbidden rollback or invalid manifest. It must never silently fall back to an unverified image.
+## 3. ICP-assisted boot and image delivery
 
-## Release manifest example
+ICP does not execute a PC bootloader and is not a firmware interface. A local signed bootstrap performs network retrieval and verification. The same release service can publish x86-64 images and board-specific ARM/FPGA bundles.
 
-Illustrative schema only; the production format should be versioned and validated using a strict parser.
+1. Start a signed local UEFI bootstrap, U-Boot-capable retrieval stage, or signed USB recovery environment.
+2. Resolve the configured release canister through pinned configuration.
+3. Retrieve certified release metadata and content-addressed artifact chunks.
+4. Verify ICP response certification according to the chosen canister interface.
+5. Independently verify the detached SephOS release signature against a locally trusted public key.
+6. Enforce product, architecture/board profile, channel, release sequence, expiry, revocation and rollback policy.
+7. Verify each chunk and assembled artifact against manifest digests.
+8. Verify compatibility between kernel/image, device tree, firmware and FPGA bitstream.
+9. Boot or install only after all required checks succeed.
+10. Cache verified artifacts locally for offline boot and recovery.
 
-```json
-{
-  "schema": "sephos.release.v1",
-  "product": "SephOS",
-  "channel": "stable",
-  "version": "0.1.0",
-  "sequence": 1,
-  "architecture": "x86_64",
-  "minimum_bootstrap": "0.1.0",
-  "artifacts": [
-    {
-      "role": "kernel",
-      "name": "sephos-kernel.efi",
-      "size": 0,
-      "sha256": "REPLACE_WITH_REAL_DIGEST"
-    },
-    {
-      "role": "root-image",
-      "name": "sephos-root.img",
-      "size": 0,
-      "sha256": "REPLACE_WITH_REAL_DIGEST"
-    }
-  ],
-  "source_commit": "REPLACE_WITH_COMMIT",
-  "signing_key_id": "sephos-release-2026-01",
-  "signature": "DETACHED_SIGNATURE"
-}
-```
+For PCs, network retrieval can use UEFI HTTP/PXE support where available or a small signed bootstrap environment. For ZedBoard, U-Boot can load locally staged artifacts or use a network-capable retrieval path; do not assume a stock U-Boot build implements ICP-specific certification or HTTPS behavior. A capable local retrieval agent may stage verified artifacts for U-Boot.
 
-The placeholder values above are deliberately nonfunctional. Never publish a release using placeholder hashes or signatures.
+## 4. Release manifest
 
-## ICP canister responsibilities
+The versioned manifest should include product, channel, semantic version, monotonic release sequence, minimum allowed version, target architecture and board profile, kernel/initramfs/root/installer/recovery roles, device tree/firmware/FPGA bitstream references where applicable, artifact size and digest, signing-key ID and detached signature, source commit, build provenance, expiration, revocation and release notes.
 
-- Publish versioned release manifests.
-- Serve immutable, content-addressed artifact chunks.
-- Expose release channel pointers and revocation information.
+Use content-addressed artifacts and chunked downloads so interrupted transfers can resume safely. Never publish placeholder hashes or signatures as a real release.
+
+## 5. ICP canister responsibilities
+
+- Publish immutable, versioned release manifests.
+- Serve content-addressed artifact chunks for multiple architectures/board profiles.
+- Expose release channels, revocation information and artifact metadata.
 - Support certified HTTP responses and stable artifact identifiers.
-- Enforce administrative authorization for publishing and revoking releases.
-- Keep an append-only publication history where practical.
+- Enforce administrative authorization for publication and revocation.
+- Keep publication history and build provenance references.
 
-Canisters must not contain release-signing private keys. A canister controller compromise must not be sufficient to create a valid SephOS release without the offline release-signing key.
+Canisters must not hold the SephOS release-signing private key. A canister controller compromise must not be sufficient to forge a valid release.
 
-## Key management
+## 6. Trust and key management
 
-- Generate release-signing keys offline or within a controlled HSM.
-- Pin the initial trust root in the bootstrap image and document enrollment/recovery.
-- Use key identifiers, rotation metadata and a signed revocation mechanism.
-- Require a deliberate trust-root update for key rotation.
-- Keep development, testing and stable keys separate.
-- Publish build provenance and reproducibility information.
+- Generate release-signing keys offline or in a controlled HSM.
+- Pin the initial trust root in the bootstrap and document enrollment/recovery.
+- Support key identifiers, rotation and signed revocation.
+- Separate development, testing and stable keys.
+- Publish provenance and reproducibility attestations.
+- Keep private keys out of source control, images and canisters.
 
-## Failure and adversarial testing
+ICP certification authenticates canister-served data under ICP's model; it does not prove that a software image is safe. Local release-signature verification remains mandatory.
 
-Test at least: no network, DNS failure, unavailable canister, malformed manifest, stale manifest, wrong architecture, truncated chunk, altered chunk, incorrect signature, revoked key, rollback attempt, disk-full condition, power loss during download, and power loss during install/update.
+## 7. Failure and adversarial tests
+
+Test no network, DNS failure, unavailable canister, malformed/stale manifest, wrong architecture or board profile, truncated/altered chunk, incorrect signature, revoked key, rollback, disk full, interrupted download, power loss during install, invalid device tree/bitstream pairing and recovery from USB.
 
 ## Non-negotiable invariant
 
-ICP is optional for availability, not optional for verification of ICP-delivered artifacts. A verified local image remains bootable offline; an unverified network image is never bootable.
+SephOS must boot and recover conventionally without ICP. ICP-delivered images must be verified locally before use. No image is trusted solely because it was returned by a canister.
