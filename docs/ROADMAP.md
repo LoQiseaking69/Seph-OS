@@ -1,22 +1,25 @@
 # SephOS Roadmap
 
-This roadmap supersedes the earlier ZedBoard/AI-centric outline. FPGA and ZedBoard support may remain a research target, but the primary product is a general-purpose graphical OS for conventional PCs with security, development, robotics and optional ICP-assisted deployment.
+This roadmap preserves the existing Rust/Python, AI, FPGA and ZedBoard foundation while expanding SephOS into a general-purpose graphical OS with security, development, robotics and ICP capabilities. It distinguishes prototype stabilization from new platform implementation.
 
 | Phase | Deliverable | Acceptance evidence |
 |---|---|---|
-| 0. Audit | Inventory current code, build state, licensing, dependencies and hardware targets | Audited repository map, threat model, CI baseline |
-| 1. Bootable baseline | Reproducible x86_64 UEFI live/install image | Boots in QEMU/OVMF and documented reference PCs; offline recovery works |
-| 2. Desktop/control plane | Graphical SephOS shell, settings, Rust system services, IPC and atomic updates | Functional desktop, privilege tests, signed update and rollback tests |
-| 3. Security workspace | Encryption, policy enforcement, sandboxed analysis environments and audit tooling | Automated security tests and documented controls |
-| 4. Development workspace | Toolchains, containers/VMs, Git, debugger and reproducible builds | Demonstrated developer workflows and signed build provenance |
-| 5. Robotics workspace | Device broker, ROS 2, simulation and HIL runner | Tested device matrix, explicit actuator interlocks and fault handling |
-| 6. ICP delivery | Canisters, signed release manifests, content-addressed artifacts and bootstrap client | Valid signature/hash verification; offline, tamper and rollback tests |
-| 7. Hardware expansion | ARM64 UEFI, selected SBCs and optional FPGA targets | Published compatibility matrix and hardware test reports |
+| 0. Foundation stabilization | Audit and repair Cargo/PyO3/CFFI/API/build/UI mismatches; establish tests and CI | Reproducible build; unit tests for scheduler, IPC, memory and file APIs; no external DB required just to compile |
+| 1. Platform contracts | Define typed service APIs, IPC, permissions, storage and device abstractions; retain host backends | API docs, compatibility tests, bounded/authenticated IPC design |
+| 2. Bootable PC reference | x86-64 UEFI image using a mature Linux LTS backend; QEMU/OVMF first | Boot, install, offline recovery, networking and persistent storage demonstrated |
+| 3. SephOS desktop | Production graphical shell, settings, app launcher and system dashboard; migrate current Tkinter UI concepts | Usable graphical session and service integration without privileged UI process |
+| 4. Security and development | Encryption, verified updates, sandboxing, audit, toolchains, containers/VMs and debugger | Automated security tests and documented developer workflows |
+| 5. Embedded/FPGA | Validate ZedBoard U-Boot path; repair Vivado/Cocotb workflow; add board profiles and ARM64 targets | Hardware boot report, reproducible FPGA project and signed board artifacts |
+| 6. Robotics and AI | Device broker, ROS 2/simulation/HIL; policy-mediated AI assistant | Device compatibility tests, actuator interlocks, AI action authorization/audit tests |
+| 7. ICP distribution/boot | Release canisters, signed manifests, content-addressed chunks and PC/embedded bootstrap adapters | Signature/hash/certification verification; offline, tamper, revocation and rollback tests |
+| 8. Native kernel advancement | Freestanding Rust kernel components and architecture-specific boot/memory/interrupt/scheduler/driver work | Boots on explicitly supported hardware; tests for each kernel subsystem |
 
 ## First engineering milestone
 
-Do not begin with a custom kernel or a blockchain-dependent root filesystem. First produce a bootable x86_64 UEFI image based on a supported Linux LTS kernel. Validate it in QEMU/OVMF, then on a small set of physical PCs. Build the custom shell and system services on top of that stable base.
+Do not throw away the existing kernel prototypes or pretend they already form a bootable kernel. First make the current Rust/Python components coherent and testable. In parallel, establish an x86-64 UEFI reference image using a mature kernel so the graphical OS can become useful on ordinary PCs while the native Rust kernel advances deliberately.
+
+Retain the ZedBoard/U-Boot path as a parallel embedded target. The initial supported hardware matrix should name actual tested devices rather than promise literally every computer.
 
 ## Release gates
 
-A milestone is complete only when its acceptance evidence is reproducible in CI or documented hardware testing. Feature checklists alone do not establish bootability, security, compatibility or functional safety.
+A milestone is complete only when acceptance evidence is reproducible in CI or documented hardware testing. A successful UI mockup does not establish a bootable OS; an in-memory scheduler does not establish kernel process scheduling; a canister-hosted image does not establish a verified ICP boot path; and a robotics dashboard does not establish safe physical actuation.
