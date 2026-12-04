@@ -60,7 +60,14 @@ SRC
 kpkgs="linux-image-virtual"
 [[ "$profile" == hw ]] && kpkgs="linux-image-generic linux-firmware intel-microcode amd64-microcode"
 extra="casper initramfs-tools libpam-systemd polkitd systemd-resolved network-manager plymouth plymouth-label kbd"
-[[ $desktop -eq 1 ]] && extra="$extra xubuntu-core lightdm lightdm-gtk-greeter"
+# desktop: minimal Xfce on Xorg + LightDM; the greeter is web-greeter (built below) so the
+# HermiTech login screens are live HTML/JS over the concept art
+dpkgs="xserver-xorg-core xserver-xorg-video-vmware xserver-xorg-video-fbdev xserver-xorg-video-qxl \
+  xserver-xorg-input-libinput x11-xserver-utils dbus-x11 lightdm xfce4-session xfwm4 xfce4-panel \
+  xfdesktop4 xfce4-terminal xfce4-settings thunar adwaita-icon-theme fonts-dejavu-core \
+  python3-gi python3-pyqt5 python3-pyqt5.qtwebengine python3-ruamel.yaml python3-pyinotify \
+  gir1.2-lightdm-1 liblightdm-gobject-1-0"
+[[ $desktop -eq 1 ]] && extra="$extra $dpkgs"
 [[ "$admin_user" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { echo "invalid admin user name: $admin_user" >&2; exit 2; }
 echo ">> installing kernel and base packages ($profile)"
 chroot "$root" /usr/bin/env DEBIAN_FRONTEND=noninteractive bash -c \
@@ -121,6 +128,90 @@ chroot "$root" bash -c '
   update-initramfs -u -k all
 '
 
+if [[ $desktop -eq 1 ]]; then
+  echo ">> web-greeter + SephOS login themes"
+  wg="${WEB_GREETER_SRC:-$work/web-greeter-src}"
+  [[ -f "$wg/Makefile" ]] || "$here/tools/tracka/web-greeter-src.sh" "$wg"
+  rm -rf "$root/usr/src/web-greeter"; cp -a "$wg" "$root/usr/src/web-greeter"
+  bdeps="build-essential rsync pyqt5-dev-tools libxcb1-dev libx11-dev liblightdm-gobject-1-dev"
+  chroot "$root" /usr/bin/env DEBIAN_FRONTEND=noninteractive bash -c "
+    set -e
+    apt-get install -y -q --no-install-recommends $bdeps
+    make -C /usr/src/web-greeter install DESTDIR=/ PREFIX=/usr >/var/log/web-greeter-build.log 2>&1 || { tail -40 /var/log/web-greeter-build.log; exit 1; }
+    apt-get purge -y -q $bdeps && apt-get autoremove -y -q --purge && apt-get clean
+  "
+  rm -rf "$root/usr/src/web-greeter"
+  SEPHOS_GREETER_USER="$([[ $admin -eq 1 ]] && echo "$admin_user")" \
+    "$here/tools/branding/greeter-assemble.sh" "$root/usr/share/web-greeter/themes" >/dev/null
+  install -d "$root/usr/share/plymouth/themes/sephos-art"
+  cp "$brand"/plymouth/sephos-art/* "$root/usr/share/plymouth/themes/sephos-art/"
+  install -d "$root/etc/lightdm/lightdm.conf.d"
+  # autologin-user= (empty) also stops casper from configuring live-user autologin
+  cat > "$root/etc/lightdm/lightdm.conf" <<'LDM'
+[Seat:*]
+autologin-user=
+greeter-session=web-greeter
+greeter-hide-users=true
+user-session=xfce
+LDM
+  sed -i -e 's/^\( *\)theme: .*/\1theme: sephos/' -e 's/^\( *\)detect_theme_errors: .*/\1detect_theme_errors: False/' \
+    -e 's#^\( *\)background_images_dir: .*#\1background_images_dir: /usr/share/backgrounds/sephos#' "$root/etc/lightdm/web-greeter.yml"
+  echo ">> .RAV IDE (default IDE)"
+  rv="${RAVIDE_SRC:-$work/ravide-src}"
+  [[ -f "$rv/main.py" ]] || git clone -q https://github.com/LoQiseaking69/dotRAV_IDE.git "$rv"
+  rm -rf "$root/opt/ravide"; install -d "$root/opt/ravide"
+  (cd "$rv" && tar --exclude=.git --exclude=tests --exclude=installer --exclude='IMG_*' -cf - .) | tar -xf - -C "$root/opt/ravide"
+  echo "RAVIDE_COMMIT=$(git -C "$rv" rev-parse --short HEAD 2>/dev/null || echo unknown)" >> "$root/etc/sephos/release"
+  for n in 32 48 64 128 256 512; do
+    install -D -m 0644 "$rv/assets/logo/ravide-mark-$n.png" "$root/usr/share/icons/hicolor/${n}x${n}/apps/ravide.png"
+  done
+  # PySide6 (Essentials only: QtCore/QtGui/QtWidgets) and MuJoCo are not in the Ubuntu archive.
+  # Wheels are fetched on the build host (pinned to the image's CPython 3.12) and installed offline.
+  whl="${RAVIDE_WHEELS:-$work/ravide-wheels}"; mkdir -p "$whl"
+  [[ -n "$(ls "$whl"/pyside6_essentials-*.whl 2>/dev/null)" ]] ||
+  # numpy<2 keeps it ABI-compatible with the archive's scipy/matplotlib (system site packages)
+  python3 -m pip download -q -d "$whl" --only-binary=:all: --python-version 3.12 --implementation cp \
+    --platform manylinux_2_28_x86_64 --platform manylinux_2_17_x86_64 --platform manylinux2014_x86_64 \
+    'PySide6-Essentials>=6.5,<7' 'mujoco>=3.0' glfw 'pyqtgraph>=0.13' 'numpy<2'
+  rm -rf "$root/tmp/ravide-wheels"; cp -a "$whl" "$root/tmp/ravide-wheels"
+  chroot "$root" /usr/bin/env DEBIAN_FRONTEND=noninteractive bash -c "
+    set -e
+    apt-get install -y -q --no-install-recommends python3-venv python3-pip python3-numpy python3-scipy \
+      python3-matplotlib python3-yaml python3-opengl libgl1 libegl1 libglx-mesa0 libgl1-mesa-dri \
+      libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-image0 libxcb-render-util0 \
+      libxcb-xinerama0 libxcb-xkb1 libxcb-shape0 libfontconfig1 libdbus-1-3
+    python3 -m venv --system-site-packages /opt/ravide/venv
+    /opt/ravide/venv/bin/pip install -q --no-index --find-links /tmp/ravide-wheels PySide6-Essentials mujoco glfw pyqtgraph 'numpy<2'
+    rm -rf /tmp/ravide-wheels
+    find /opt/ravide -name __pycache__ -prune -exec rm -rf {} +
+    gtk-update-icon-cache -q /usr/share/icons/hicolor 2>/dev/null || true
+    apt-get clean
+  "
+  # dock: .RAV IDE first (replaces the web-browser launcher; no browser ships in the image)
+  px="$root/etc/xdg/xfce4/panel/default.xml"
+  sed -i 's#<value type="string" value="xfce4-web-browser.desktop"/>#<value type="string" value="ravide.desktop"/>#' "$px"
+  python3 - "$px" <<'PY'
+import sys, re
+p = sys.argv[1]; s = open(p).read()
+# move launcher 19 (.RAV IDE) to the front of the dock
+s = s.replace('<value type="int" value="15"/>\n        <value type="int" value="16"/>\n        <value type="int" value="17"/>\n        <value type="int" value="18"/>\n        <value type="int" value="19"/>',
+              '<value type="int" value="15"/>\n        <value type="int" value="16"/>\n        <value type="int" value="19"/>\n        <value type="int" value="17"/>\n        <value type="int" value="18"/>')
+open(p, "w").write(s)
+PY
+  grep -q ravide.desktop "$px" || { echo "panel launcher patch failed" >&2; exit 1; }
+
+  # the art boot splash animates the drawn progress bar of the concept banner
+  chroot "$root" bash -c '
+    set -e
+    update-alternatives --install /usr/share/plymouth/themes/default.plymouth default.plymouth /usr/share/plymouth/themes/sephos-art/sephos-art.plymouth 210
+    update-alternatives --set default.plymouth /usr/share/plymouth/themes/sephos-art/sephos-art.plymouth
+    sed -i "s/^Theme=.*/Theme=sephos-art/" /etc/plymouth/plymouthd.conf
+    systemctl enable lightdm.service
+    systemctl set-default graphical.target
+    update-initramfs -u -k all
+  '
+fi
+
 if [[ $admin -eq 1 ]]; then
   echo ">> admin account: $admin_user"
   pass="${SEPHOS_ADMIN_PASSWORD:-$(python3 -c 'import secrets,string; a=string.ascii_letters+string.digits; print("-".join("".join(secrets.choice(a) for _ in range(5)) for _ in range(4)))')}"
@@ -177,16 +268,16 @@ set menu_color_normal=light-gray/black
 set menu_color_highlight=light-cyan/black
 menuentry "SephOS  //  Track A" {
     sephos_loading
-    linux /casper/vmlinuz boot=casper username=sephos-live hostname=sephos quiet splash loglevel=3 plymouth.ignore-serial-consoles console=ttyS0,115200 console=tty0
+    linux /casper/vmlinuz boot=casper noprompt username=sephos-live hostname=sephos quiet splash loglevel=3 consoleblank=0 plymouth.ignore-serial-consoles console=ttyS0,115200 console=tty0
     initrd /casper/initrd
 }
 menuentry "SephOS  //  Track A  //  boot self-test" {
     sephos_loading
-    linux /casper/vmlinuz boot=casper username=sephos-live hostname=sephos quiet splash loglevel=3 plymouth.ignore-serial-consoles console=ttyS0,115200 console=tty0 sephos.selftest=1
+    linux /casper/vmlinuz boot=casper noprompt username=sephos-live hostname=sephos quiet splash loglevel=3 consoleblank=0 plymouth.ignore-serial-consoles console=ttyS0,115200 console=tty0 sephos.selftest=1
     initrd /casper/initrd
 }
 menuentry "SephOS  //  Track A  //  verbose (no splash)" {
-    linux /casper/vmlinuz boot=casper username=sephos-live hostname=sephos console=tty0 console=ttyS0,115200
+    linux /casper/vmlinuz boot=casper noprompt username=sephos-live hostname=sephos consoleblank=0 console=tty0 console=ttyS0,115200
     initrd /casper/initrd
 }
 CFG

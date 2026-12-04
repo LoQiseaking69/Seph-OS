@@ -1,0 +1,15 @@
+/* Design A — orbit emblem over the planet. Percentages of the 832x460 panel. */
+#login-fields { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
+#login-fields::before { content: ""; position: absolute; left: 30%; top: 44.5%; width: 41.9%; height: 47%;
+  background: rgba(6, 10, 26, .55); border: 1px solid rgba(0, 240, 255, .25); backdrop-filter: blur(6px);
+  clip-path: polygon(1.2em 0, 100% 0, 100% calc(100% - 1.2em), calc(100% - 1.2em) 100%, 0 100%, 0 1.2em); }
+#f-user { left: 32.2%; top: 47.2%; width: 37.5%; height: 9.3%; }
+#f-pass { left: 32.2%; top: 57.6%; width: 37.5%; height: 9.4%; }
+#go { left: 32.2%; top: 71.1%; width: 37.5%; height: 8.2%; background: rgba(0, 240, 255, .08);
+  outline: 1px solid var(--cyan); outline-offset: -1px; color: var(--cyan); text-shadow: 0 0 .5em var(--cyan);
+  box-shadow: inset 0 0 1.4em rgba(0, 240, 255, .3); }
+#links { left: 50.6%; top: 84.2%; }
+#msg { left: 50.6%; top: 94%; }
+#eye { display: none; }
+#clock { left: 5.5%; top: 9%; }
+#session { right: 5.5%; top: 9%; }

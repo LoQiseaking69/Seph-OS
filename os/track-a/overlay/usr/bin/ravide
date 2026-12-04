@@ -1,0 +1,5 @@
+#!/bin/sh
+# .RAV IDE launcher: runs the IDE with Tulpa behind the SephOS broker (principal "ide").
+export TULPA_BIN=/usr/lib/sephos/shims/tulpa SEPHOS_PRINCIPAL=ide
+[ -d /opt/ravide ] || { echo ".RAV IDE is not installed in this image" >&2; exit 1; }
+exec /opt/ravide/venv/bin/python /opt/ravide/main.py "$@"

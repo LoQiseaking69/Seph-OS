@@ -17,7 +17,7 @@ SephOS Track A ships the HermiTech look from `LoQiseaking69/HermiTech-web`:
 | Console | 16-colour brand palette and an ANSI SEPHOS banner in `/etc/issue` | `etc/sephos/vtrgb`, `console-theme.sh`, `etc/issue` |
 | Login status | A MOTD panel showing the Tulpa version, interlock state, launcher status and build ID | `etc/update-motd.d/05-sephos` |
 | Shell prompt | Cyan `user@host`, magenta path, `▸` | `etc/profile.d/sephos-prompt.sh` |
-| Desktop (`--desktop`) | Wallpaper and LightDM greeter | `wallpaper/`, Xfce and LightDM config in the overlay |
+| Desktop (`--desktop`) | Concept-art boot splash, graphical login (web-greeter), Xfce with the raven wallpaper and a dark GTK theme | see "Concept art" below |
 
 The boot animation runs these steps:
 
@@ -35,6 +35,62 @@ encrypted disk.
 
 Regenerate the assets with `pip install pillow cairosvg && python3 tools/branding/generate.py`. The
 generated files are committed, so building an image needs no imaging libraries.
+
+## Concept art (desktop profile)
+
+The owner-supplied concept sheet `os/branding/art/sephos-concepts.png` has three panels.
+`generate.py` (`concept_art()`) cuts it up as follows:
+
+| Panel | Used for | Output |
+|---|---|---|
+| Banner (raven, planet, "BUILD. AUTOMATE. SECURE.", "> LOADING DESKTOP ENVIRONMENT…") | Plymouth theme `sephos-art`, GRUB background and loading frame, alternative wallpaper | `plymouth/sephos-art/`, `grub/sephos/`, `wallpaper/sephos-banner-*` |
+| Login design B (raven portrait, gradient LOGIN) | Default greeter theme `sephos` | `greeter/loginB.jpg` |
+| Login design A (orbit emblem over the planet) | Alternative greeter theme `sephos-orbit` | `greeter/loginA.jpg` |
+
+The default desktop wallpaper (`wallpaper/sephos-hermitech-*`) is the owner's raven and cyber-hand
+scene, `os/branding/art/sephos-wallpaper-raven-hand.jpg`, upscaled to 1920x1080 and 2560x1440.
+
+The `sephos-art` splash fades the banner in. It masks the progress bar drawn in the art and
+animates a live cyan-to-violet fill with a spark head in the same place. The raven's eye pulses,
+stars twinkle and a scanline sweeps the screen.
+
+The login screens are real, working HTML controls, not pictures of them. The baked-in form is
+removed from each panel (inpainted), and `os/branding/greeter/` places live fields and buttons
+exactly where the design drew them:
+
+* Username and password fields, and LOGIN.
+* FORGOT PASSWORD? shows how an administrator resets a password (`sudo passwd`).
+* SHUTDOWN and RESTART call LightDM.
+* A wrong password shakes the form and shows ACCESS DENIED in magenta.
+* A successful login flashes the screen out into the Xfce session.
+
+They run on web-greeter 3.5.3 (GPL-3.0, LightDM + QtWebEngine). `tools/tracka/web-greeter-src.sh`
+fetches and pre-compiles it on the build host, then `build-image.sh --desktop` builds it inside
+the chroot and purges the build tools.
+
+* To switch designs, set `theme: sephos-orbit` in `/etc/lightdm/web-greeter.yml`.
+* To preview the themes in a desktop browser, run `tools/branding/greeter-assemble.sh /tmp/g --mock`
+  and open `/tmp/g/sephos/index.html`; the mock password is `hermitech`.
+* QtWebEngine 5.15 is Chromium 87, so the CSS avoids `aspect-ratio` and `inset`.
+
+`lightdm.conf` sets `autologin-user=` (empty), so the live ISO shows the greeter instead of
+casper's automatic login. `greeter-hide-users=true` keeps the account list private; the admin
+user name is pre-filled.
+
+## Default programs (desktop profile)
+
+.RAV IDE is installed as the desktop's IDE:
+
+* It lives in `/opt/ravide` (from `LoQiseaking69/dotRAV_IDE`; the commit is recorded as
+  `RAVIDE_COMMIT` in `/etc/sephos/release`).
+* `/usr/bin/ravide` starts it with `TULPA_BIN=/usr/lib/sephos/shims/tulpa` and
+  `SEPHOS_PRINCIPAL=ide`, so every Tulpa call goes through the SephOS broker under the `ide`
+  policy.
+* PySide6-Essentials, MuJoCo and pyqtgraph are installed in a venv; their wheels are fetched on
+  the build host and installed offline.
+* It is the first launcher on the dock and appears under Applications ▸ Development.
+* .RAV IDE is BUSL-1.1 (HermiTech LLC). Shipping it inside SephOS is the licensor's own
+  distribution.
 
 ## Notes for the image
 

@@ -1,0 +1,11 @@
+/* Design B — raven portrait (default). Percentages of the 832x460 panel. */
+#login-fields { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
+#f-user { left: 12.6%; top: 40.9%; width: 33.9%; height: 9.5%; }
+#f-pass { left: 12.6%; top: 51.7%; width: 33.9%; height: 8.7%; }
+#go { left: 13%; top: 62.6%; width: 33.3%; height: 7.8%;
+  background: linear-gradient(90deg, #00c8ff, #3a5bff 55%, #7700ff); box-shadow: 0 0 1.4em rgba(0, 240, 255, .45); }
+#links { left: 29.7%; top: 74.6%; }
+#msg { left: 29.7%; top: 35.5%; }
+#eye { left: 71.4%; top: 25.7%; }
+#clock { right: 4%; top: 6.5%; }
+#session { right: 4%; top: 91%; }

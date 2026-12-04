@@ -101,7 +101,6 @@ run() {
     for _ in $(seq 1 30); do vm_running "$vm" || break; sleep 2; done
   fi
   vm_running "$vm" && "$VBM" controlvm "$vm" poweroff || true
-  "$VBM" storageattach "$vm" --storagectl SATA --port 1 --device 0 --type dvddrive --medium emptydrive || true
   echo "result=$result" >> "$out/run.txt"
   echo "$result $vm (track $track, $fw) — logs in $out"
   [[ "$result" == PASS ]]

@@ -1,0 +1,8 @@
+banner_y=267
+banner_h=546
+bar_x=1570
+bar_y=787
+bar_w=249
+bar_h=6
+eye_x=803
+eye_y=368

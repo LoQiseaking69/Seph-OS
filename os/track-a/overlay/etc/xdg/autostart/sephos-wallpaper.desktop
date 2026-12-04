@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=SephOS wallpaper
+Exec=/usr/lib/sephos/set-wallpaper.sh
+OnlyShowIn=XFCE;
+NoDisplay=true

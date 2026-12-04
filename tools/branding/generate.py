@@ -245,6 +245,152 @@ def grub():
     shutil.copy(os.path.join(BR, "src", "theme.txt"), os.path.join(OUT, d, "theme.txt"))
 
 
+# ------------------------------------------------------------------ concept art (owner-supplied)
+ART = os.path.join(BR, "art", "sephos-concepts.png")
+# Panels of the concept sheet (1672x941): top banner, login A (orbit), login B (raven portrait)
+PANELS = {"banner": (0, 0, 1672, 476), "loginA": (2, 480, 834, 940), "loginB": (840, 480, 1672, 940)}
+# Baked-in login forms are removed by inpainting so live HTML controls can sit in their place
+FORM_BOX = {"loginA": (258, 208, 588, 402), "loginB": (96, 182, 402, 365)}
+
+
+def sharpen_up(img, w, h):
+    big = img.resize((w, h), Image.LANCZOS)
+    return big.filter(ImageFilter.UnsharpMask(radius=2, percent=70, threshold=2))
+
+
+def panel(name):
+    return Image.open(ART).convert("RGB").crop(PANELS[name])
+
+
+def inpaint(img, box):
+    import cv2
+    import numpy as np
+    a = cv2.cvtColor(np.array(img), cv2.COLOR_RGB2BGR)
+    m = np.zeros(a.shape[:2], np.uint8)
+    x0, y0, x1, y1 = box
+    m[y0:y1, x0:x1] = 255
+    out = cv2.inpaint(a, m, 9, cv2.INPAINT_TELEA)
+    return Image.fromarray(cv2.cvtColor(out, cv2.COLOR_BGR2RGB))
+
+
+def bridge(img, box):
+    """Fill box by blending each row from its left edge to its right edge (keeps horizons continuous)."""
+    import numpy as np
+    a = np.asarray(img).astype(np.float32)
+    x0, y0, x1, y1 = box
+    L = a[y0:y1, x0 - 3:x0].mean(axis=1, keepdims=True)
+    R = a[y0:y1, x1:x1 + 3].mean(axis=1, keepdims=True)
+    t = np.linspace(0, 1, x1 - x0)[None, :, None]
+    a[y0:y1, x0:x1] = L * (1 - t) + R * t
+    out = Image.fromarray(a.clip(0, 255).astype(np.uint8))
+    soft = out.crop((x0 - 6, y0 - 6, x1 + 6, y1 + 6)).filter(ImageFilter.GaussianBlur(5))
+    out.paste(soft.crop((6, 6, soft.width - 6, soft.height - 6)), (x0, y0))
+    return out
+
+
+def letterbox(img, w, h):
+    """Fit the wide banner to width w; fill the rest with a darkened, blurred cover of itself."""
+    cover = img.resize((int(img.width * h / img.height), h), Image.LANCZOS)
+    x = (cover.width - w) // 2
+    cover = cover.crop((x, 0, x + w, h)).filter(ImageFilter.GaussianBlur(28))
+    cover = Image.blend(cover, Image.new("RGB", (w, h), BG), 0.55)
+    fit = sharpen_up(img, w, int(img.height * w / img.width))
+    y = (h - fit.height) // 2
+    cover.paste(fit, (0, y))
+    # soft fade at the seams
+    fade = Image.new("L", (w, 40))
+    for i in range(40):
+        ImageDraw.Draw(fade).line([(0, i), (w, i)], fill=int(255 * i / 39))
+    top = cover.crop((0, y, w, y + 40))
+    cover.paste(Image.composite(top, cover.crop((0, y, w, y + 40)).filter(ImageFilter.GaussianBlur(10)), fade), (0, y))
+    return cover, (0, y, w, y + fit.height)
+
+
+def concept_art():
+    banner = panel("banner")
+    # boot splash: banner letterboxed to 16:9; the script animates its drawn progress bar
+    bg, rect = letterbox(banner, 1920, 1080)
+    save(bg, "plymouth/sephos-art", "background.png")
+    sx = rect[2] / banner.width
+    geo = {
+        "banner_y": rect[1], "banner_h": rect[3] - rect[1],
+        # drawn progress bar (x 1367..1585, y 454..458 on the 1672-wide banner)
+        "bar_x": int(1368 * sx), "bar_y": rect[1] + int(453 * sx), "bar_w": int(217 * sx), "bar_h": max(4, int(6 * sx)),
+        # raven eye (700, 88)
+        "eye_x": int(700 * sx), "eye_y": rect[1] + int(88 * sx),
+    }
+    eye = Image.new("RGBA", (120, 120), (0, 0, 0, 0))
+    ImageDraw.Draw(eye).ellipse([52, 52, 68, 68], fill=CYAN + (255,))
+    save(glow(eye, 14, 3), "plymouth/sephos-art", "eye.png")
+    fill = Image.new("RGBA", (geo["bar_w"], geo["bar_h"]), (0, 0, 0, 0))
+    fd = ImageDraw.Draw(fill)
+    for x in range(geo["bar_w"]):
+        t = x / max(1, geo["bar_w"] - 1)
+        fd.line([(x, 0), (x, geo["bar_h"])], fill=tuple(int(CYAN[i] + (VIOLET[i] - CYAN[i]) * t * 0.6) for i in range(3)) + (255,))
+    save(fill, "plymouth/sephos-art", "bar-fill.png")
+    cover = Image.new("RGBA", (geo["bar_w"] + 8, geo["bar_h"] + 6), (10, 16, 40, 255))
+    save(cover, "plymouth/sephos-art", "bar-mask.png")
+    dot = Image.new("RGBA", (10, 10), (0, 0, 0, 0))
+    ImageDraw.Draw(dot).ellipse([2, 2, 7, 7], fill=(255, 255, 255, 255))
+    save(glow(dot, 4, 2), "plymouth/sephos-art", "spark.png")
+    scan = Image.new("RGBA", (1920, 60), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(scan)
+    for y in range(60):
+        sd.line([(0, y), (1920, y)], fill=CYAN + (int(45 * math.exp(-((y - 30) / 9) ** 2)),))
+    save(scan, "plymouth/sephos-art", "scanline.png")
+    for k, v in geo.items():
+        pass
+    with open(os.path.join(OUT, "plymouth/sephos-art/geometry.txt"), "w") as f:
+        for k, v in geo.items():
+            f.write(f"{k}={v}\n")
+    shutil.copy(os.path.join(BR, "src", "sephos-art.script"), os.path.join(OUT, "plymouth/sephos-art", "sephos-art.script"))
+    shutil.copy(os.path.join(BR, "src", "sephos-art.plymouth"), os.path.join(OUT, "plymouth/sephos-art", "sephos-art.plymouth"))
+    script = open(os.path.join(OUT, "plymouth/sephos-art", "sephos-art.script")).read()
+    for k, v in geo.items():
+        script = script.replace("@" + k.upper() + "@", str(v))
+    open(os.path.join(OUT, "plymouth/sephos-art", "sephos-art.script"), "w").write(script)
+
+    # GRUB: banner across the top, menu in the navy band below
+    gw, gh = 1280, 720
+    g = Image.new("RGB", (gw, gh), BG)
+    b = sharpen_up(banner, gw, int(banner.height * gw / banner.width))
+    g.paste(b, (0, 0))
+    fade = Image.new("RGBA", (gw, 120), (0, 0, 0, 0))
+    for i in range(120):
+        ImageDraw.Draw(fade).line([(0, i), (gw, i)], fill=BG + (int(255 * i / 119),))
+    g.paste(Image.alpha_composite(g.crop((0, b.height - 120, gw, b.height)).convert("RGBA"), fade).convert("RGB"), (0, b.height - 120))
+    gl = Image.new("RGBA", (gw, gh - b.height), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(gl)
+    for x in range(0, gw, 40):
+        gd.line([(x, 0), (x, gh)], fill=CYAN + (10,))
+    for y in range(0, gh, 40):
+        gd.line([(0, y), (gw, y)], fill=CYAN + (10,))
+    g = g.convert("RGBA")
+    g.alpha_composite(gl, (0, b.height))
+    save(g.convert("RGB"), "grub/sephos", "background.png")
+    ld = g.copy()
+    st = text_img("> LOADING KERNEL", FONT("ShareTechMono-Regular.ttf", 24), CYAN + (230,), tracking=3, glow_r=3)
+    ld.alpha_composite(st, ((gw - st.width) // 2, int(gh * 0.72)))
+    ld.alpha_composite(Image.new("RGBA", (420, 3), CYAN + (90,)), ((gw - 420) // 2, int(gh * 0.72) + st.height + 6))
+    save(ld.convert("RGB"), "grub/sephos", "loading.png")
+
+    # wallpapers: raven + planet crop of the banner, 16:9
+    # default (first) wallpaper: the owner's raven + cyber-hand scene; the banner crop stays as an alternative
+    main = Image.open(os.path.join(BR, "art", "sephos-wallpaper-raven-hand.jpg")).convert("RGB")
+    crop = banner.crop((150, 0, 150 + int(476 * 16 / 9), 476))
+    for (w, h) in ((1920, 1080), (2560, 1440)):
+        save(sharpen_up(main, w, h), "wallpaper", f"sephos-hermitech-{w}x{h}.png")
+        save(sharpen_up(crop, w, h), "wallpaper", f"sephos-banner-{w}x{h}.png")
+    save(sharpen_up(banner, 3344, 952), "wallpaper", "sephos-hermitech-banner.png")
+
+    # login backgrounds for the web greeter themes
+    for name in ("loginB", "loginA"):
+        clean = (bridge if name == "loginA" else inpaint)(panel(name), FORM_BOX[name])
+        out = os.path.join(OUT, "greeter", name + ".jpg")
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        sharpen_up(clean, 1920, int(clean.height * 1920 / clean.width)).save(out, quality=92, optimize=True)
+
+
 # ------------------------------------------------------------------ wallpaper + previews
 def wallpaper():
     for (w, h) in ((1920, 1080), (2560, 1440)):
@@ -293,4 +439,6 @@ if __name__ == "__main__":
     grub()
     wallpaper()
     preview(s)
+    if os.path.exists(ART):
+        concept_art()  # owner art overrides the generated GRUB, wallpaper and adds splash/greeter art
     print("generated", OUT)

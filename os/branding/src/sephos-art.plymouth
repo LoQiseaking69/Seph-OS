@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=SephOS (HermiTech artwork)
+Description=SephOS boot splash from the HermiTech concept art: raven over the planet, live progress bar, eye glow, scanline
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/sephos-art
+ScriptFile=/usr/share/plymouth/themes/sephos-art/sephos-art.script

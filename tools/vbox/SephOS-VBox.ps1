@@ -10,13 +10,14 @@
   .\SephOS-VBox.ps1 boot -Track a -Iso C:\sephos\sephos-tracka.iso -Gui   # restore baseline, boot, leave running
   .\SephOS-VBox.ps1 shot -Vm SephOS-TrackA-Test                            # screenshot a running harness VM
   .\SephOS-VBox.ps1 stop -Vm SephOS-TrackA-Test
+  .\SephOS-VBox.ps1 pin -Track a -Iso C:\sephos\sephos-tracka.iso      # make the VM boot this ISO from VirtualBox Manager
 
 .NOTES
   Only VMs named SephOS-* are created, changed, snapshotted, started or powered off.
   Results go to .\build\vbox\<vm>\<timestamp>\ (serial.log, screen.png, vminfo.txt, run.txt).
 #>
 param(
-  [Parameter(Position = 0, Mandatory = $true)][ValidateSet('inspect', 'run', 'restore', 'boot', 'shot', 'stop')][string]$Command,
+  [Parameter(Position = 0, Mandatory = $true)][ValidateSet('inspect', 'run', 'restore', 'boot', 'shot', 'stop', 'pin')][string]$Command,
   [ValidateSet('a', 'b')][string]$Track,
   [string]$Iso,
   [string]$Vm,
@@ -96,6 +97,21 @@ switch ($Command) {
     VBox controlvm $Vm screenshotpng $png | Out-Null
     "screenshot $png"
   }
+  'pin' {
+    # Attach the ISO and re-take the baseline snapshot WITH it attached, so starting the VM from
+    # VirtualBox Manager (or restoring the snapshot) always boots SephOS instead of an empty drive.
+    if (-not $Track) { throw '-Track a|b required' }
+    if (-not $Iso -or -not (Test-Path $Iso)) { throw '-Iso must name an existing ISO' }
+    $isoAbs = (Resolve-Path $Iso).Path
+    if (-not $Vm) { $Vm = "SephOS-Track$($Track.ToUpper())-Test" }
+    Guard $Vm
+    if (VmRunning $Vm) { VBox controlvm $Vm poweroff | Out-Null; Start-Sleep -Seconds 3 }
+    VBox modifyvm $Vm --firmware $Firmware --boot1 dvd --boot2 disk --boot3 none --boot4 none | Out-Null
+    VBox storageattach $Vm --storagectl SATA --port 1 --device 0 --type dvddrive --medium $isoAbs | Out-Null
+    if (HasSnapshot $Vm 'baseline') { VBox snapshot $Vm delete baseline | Out-Null }
+    VBox snapshot $Vm take baseline --description "SephOS harness: clean VM with $([IO.Path]::GetFileName($isoAbs)) attached" | Out-Null
+    "pinned $Vm to $isoAbs ($Firmware); baseline snapshot re-taken"
+  }
   'stop' {
     if (-not $Vm) { throw '-Vm required' }
     Guard $Vm
@@ -154,7 +170,6 @@ switch ($Command) {
       for ($i = 0; $i -lt 30 -and (VmRunning $Vm); $i++) { Start-Sleep -Seconds 2 }
     }
     if (VmRunning $Vm) { VBox controlvm $Vm poweroff | Out-Null }
-    try { VBox storageattach $Vm --storagectl SATA --port 1 --device 0 --type dvddrive --medium emptydrive | Out-Null } catch {}
     "result=$result" | Add-Content (Join-Path $out 'run.txt')
     "$result $Vm (track $Track, $Firmware) - logs in $out"
     if ($result -ne 'PASS') { exit 1 }
