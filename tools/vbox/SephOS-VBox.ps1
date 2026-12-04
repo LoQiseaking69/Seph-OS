@@ -7,13 +7,16 @@
   .\SephOS-VBox.ps1 run -Track b -Iso C:\sephos\sephos-trackb.iso
   .\SephOS-VBox.ps1 run -Track a -Iso C:\sephos\sephos-tracka-vm-selftest.iso -Timeout 1800
   .\SephOS-VBox.ps1 restore -Vm SephOS-TrackA-Test
+  .\SephOS-VBox.ps1 boot -Track a -Iso C:\sephos\sephos-tracka.iso -Gui   # restore baseline, boot, leave running
+  .\SephOS-VBox.ps1 shot -Vm SephOS-TrackA-Test                            # screenshot a running harness VM
+  .\SephOS-VBox.ps1 stop -Vm SephOS-TrackA-Test
 
 .NOTES
   Only VMs named SephOS-* are created, changed, snapshotted, started or powered off.
   Results go to .\build\vbox\<vm>\<timestamp>\ (serial.log, screen.png, vminfo.txt, run.txt).
 #>
 param(
-  [Parameter(Position = 0, Mandatory = $true)][ValidateSet('inspect', 'run', 'restore')][string]$Command,
+  [Parameter(Position = 0, Mandatory = $true)][ValidateSet('inspect', 'run', 'restore', 'boot', 'shot', 'stop')][string]$Command,
   [ValidateSet('a', 'b')][string]$Track,
   [string]$Iso,
   [string]$Vm,
@@ -68,6 +71,38 @@ switch ($Command) {
     Guard $Vm
     if (VmRunning $Vm) { VBox controlvm $Vm poweroff | Out-Null }
     VBox snapshot $Vm restore baseline
+  }
+  'boot' {
+    if (-not $Track) { throw '-Track a|b required' }
+    if (-not $Iso -or -not (Test-Path $Iso)) { throw '-Iso must name an existing ISO' }
+    $isoAbs = (Resolve-Path $Iso).Path
+    if (-not $Vm) { $Vm = "SephOS-Track$($Track.ToUpper())-Test" }
+    Guard $Vm
+    if (-not (VmExists $Vm)) { throw "$Vm does not exist yet; use 'run' once to create it" }
+    if (VmRunning $Vm) { throw "$Vm is already running" }
+    VBox snapshot $Vm restore baseline | Out-Null
+    $out = Join-Path $OutRoot "$Vm\interactive"; New-Item -ItemType Directory -Force -Path $out | Out-Null
+    VBox modifyvm $Vm --firmware $Firmware --uart1 0x3F8 4 --uartmode1 file (Join-Path $out 'serial.log') | Out-Null
+    VBox storageattach $Vm --storagectl SATA --port 1 --device 0 --type dvddrive --medium $isoAbs | Out-Null
+    $type = if ($Gui) { 'gui' } else { 'headless' }
+    VBox startvm $Vm --type $type | Out-Null
+    "booted $Vm ($type); serial log $out\serial.log"
+  }
+  'shot' {
+    if (-not $Vm) { throw '-Vm required' }
+    Guard $Vm
+    $out = Join-Path $OutRoot "$Vm\interactive"; New-Item -ItemType Directory -Force -Path $out | Out-Null
+    $png = Join-Path $out ("screen-" + (Get-Date).ToUniversalTime().ToString('HHmmss') + ".png")
+    VBox controlvm $Vm screenshotpng $png | Out-Null
+    "screenshot $png"
+  }
+  'stop' {
+    if (-not $Vm) { throw '-Vm required' }
+    Guard $Vm
+    if (VmRunning $Vm) { try { VBox controlvm $Vm acpipowerbutton | Out-Null } catch {}
+      for ($i = 0; $i -lt 30 -and (VmRunning $Vm); $i++) { Start-Sleep -Seconds 2 }
+      if (VmRunning $Vm) { VBox controlvm $Vm poweroff | Out-Null } }
+    "stopped $Vm"
   }
   'run' {
     if (-not $Track) { throw '-Track a|b required' }
