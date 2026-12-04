@@ -169,8 +169,11 @@ Neither ISO is signed or released.
 
 * **No hardware.** GPIO, I2C, SPI, UART, CAN, a physical e-stop, ZedBoard, Vivado and Cocotb
   were not exercised. Robotics safety is verified at the logic and VM level only.
-* **CI not yet observed.** The workflows run for the first time on this PR. The `tracka-image`
-  workflow is manual and weekly because it takes about 40 minutes or more without KVM.
+* **CI could not run.** GitHub Actions refused to start every job on this PR: "The job was not
+  started because your account is locked due to a billing issue." No step executed, so these
+  are not code failures. The same commands passed locally (§4 and §6). Once billing is
+  resolved, re-run the `CI` workflow. The `tracka-image` workflow is manual and weekly because
+  it takes about 40 minutes or more without KVM.
 * **The local Track B build uses the hosted-target fallback.** The build container couldn't
   download the `x86_64-unknown-none` standard library because of its network allowlist. CI uses
   the bare-metal target.
