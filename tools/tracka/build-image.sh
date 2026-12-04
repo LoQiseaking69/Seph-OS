@@ -64,7 +64,7 @@ extra="casper initramfs-tools libpam-systemd polkitd systemd-resolved network-ma
 # HermiTech login screens are live HTML/JS over the concept art
 dpkgs="xserver-xorg-core xserver-xorg-video-vmware xserver-xorg-video-fbdev xserver-xorg-video-qxl \
   xserver-xorg-input-libinput x11-xserver-utils dbus-x11 lightdm xfce4-session xfwm4 xfce4-panel \
-  xfdesktop4 xfce4-terminal xfce4-settings thunar adwaita-icon-theme fonts-dejavu-core \
+  xfdesktop4 xfce4-terminal xfce4-settings xfce4-appfinder thunar adwaita-icon-theme fonts-dejavu-core \
   python3-gi python3-pyqt5 python3-pyqt5.qtwebengine python3-ruamel.yaml python3-pyinotify \
   gir1.2-lightdm-1 liblightdm-gobject-1-0"
 [[ $desktop -eq 1 ]] && extra="$extra $dpkgs"
@@ -198,7 +198,7 @@ s = s.replace('<value type="int" value="15"/>\n        <value type="int" value="
               '<value type="int" value="15"/>\n        <value type="int" value="16"/>\n        <value type="int" value="19"/>\n        <value type="int" value="17"/>\n        <value type="int" value="18"/>')
 open(p, "w").write(s)
 PY
-  grep -q ravide.desktop "$px" || { echo "panel launcher patch failed" >&2; exit 1; }
+  grep -q ravide.desktop "$px" && [[ -f "$root/usr/share/applications/ravide.desktop" ]] || { echo ".RAV IDE launcher missing" >&2; exit 1; }
 
   # the art boot splash animates the drawn progress bar of the concept banner
   chroot "$root" bash -c '
