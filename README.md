@@ -1,8 +1,8 @@
+# SephOS
+
 <p align="center">
   <img src="docs/screenshots/desktop.jpg" alt="SephOS desktop: raven wallpaper with .RAV IDE on the dock" width="100%">
 </p>
-
-# SephOS
 
 <p align="center"><b>HermiTech Holdings · Powered by Tulpa</b><br><i>Build. Automate. Secure.</i></p>
 
