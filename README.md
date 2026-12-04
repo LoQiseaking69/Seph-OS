@@ -4,7 +4,38 @@
 
 The direction preserves the existing hybrid Rust/Python foundation and the Zynq-7000/ZedBoard work while expanding toward conventional x86-64 PCs, ARM systems and an optional ICP-backed boot and distribution path.
 
-> **Status:** This repository contains early kernel-subsystem prototypes, a Python control/CLI layer, a Tkinter operations UI, FPGA development automation and U-Boot/ZedBoard documentation. It is not yet a bootable general-purpose OS. The architecture and milestones distinguish existing code from planned capabilities.
+> **Status:** experimental. This branch has a building, tested Rust/Python service foundation,
+> first-class integration of the **Tulpa 3.6** toolchain behind a policy broker, a **Track A**
+> live ISO (Ubuntu 24.04 LTS base) that boots and passes its self-test, and a **Track B**
+> freestanding x86-64 kernel that reaches early init in QEMU and VirtualBox. It is not yet an
+> installable, signed, general-purpose OS. See [the audit](docs/FOUNDATION_AUDIT.md) for what
+> is verified and what is not.
+
+## Quick start
+
+```bash
+# Rust workspace (host backends + Tulpa broker); integration tests use a real Tulpa >= 3.6
+cargo test --workspace
+SEPHOS_TULPA_BIN=/path/to/tulpa SEPHOS_REQUIRE_TULPA=1 cargo test --workspace
+
+# Python layer
+pip install typer requests pytest && python -m pytest -q
+
+# Run Tulpa under SephOS policy (simulation by default; --hw is denied unless granted)
+cargo run -p sephos-tulpa -- run -- os/track-a/overlay/usr/share/sephos/examples/hello.rav
+cargo run -p sephos-tulpa -- policy check --as ai-agent -- --hw main.rav
+
+# Track B kernel ISO + QEMU BIOS/UEFI smoke test
+tools/trackb/build-iso.sh && tools/trackb/qemu-smoke.sh build/trackb/sephos-trackb.iso
+
+# Track A live ISO (root; debootstraps Ubuntu 24.04) + QEMU self-test
+sudo TULPA_BIN_SRC=/path/to/tulpa SEPHOS_SELFTEST_DEFAULT=1 tools/tracka/build-image.sh --profile vm
+tools/tracka/qemu-smoke.sh build/tracka/sephos-tracka-vm.iso
+
+# VirtualBox (only touches VMs named SephOS-*): Linux/macOS or Windows
+tools/vbox/sephos-vbox.sh run --track b --iso build/trackb/sephos-trackb.iso
+powershell -File tools\vbox\SephOS-VBox.ps1 run -Track a -Iso sephos-tracka-vm.iso
+```
 
 ## Product identity
 
@@ -49,6 +80,8 @@ ICP does not replace motherboard firmware, a bootloader or local cryptographic t
 - [Security model](docs/SECURITY_MODEL.md)
 - [Robotics and hardware platform](docs/ROBOTICS_PLATFORM.md)
 - [Phased roadmap](docs/ROADMAP.md)
+- [Tulpa integration](docs/TULPA_INTEGRATION.md)
+- [Engineering report for the Tulpa integration branch](docs/ENGINEERING_REPORT.md)
 - [Existing ZedBoard U-Boot guide](docs/uboot_setup.md)
 
 ## Engineering principle

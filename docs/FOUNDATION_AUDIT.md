@@ -54,7 +54,7 @@ Static review, compile attempts and import attempts gave these results:
 | Memory (host reference) | Per-PID regions, global quota, overflow-safe bounds | 3 unit tests | Implemented and verified *(heap buffers; no paging)* |
 | File service | Root-confined: no absolute paths or `..`, symlink escapes refused, atomic writes | 3 unit tests incl. symlink escape | Implemented and verified |
 | PyO3 facade `sephos_kernel` | Compiles under `--features python`. Callable from Python. | Built as a cdylib and imported from Python; scheduling, file confinement and memory calls exercised | Implemented and verified |
-| Tulpa broker `sephos-tulpa` | See [TULPA_INTEGRATION.md](TULPA_INTEGRATION.md) | 22 unit + 6 integration tests against real Tulpa 3.6.0 | Implemented and verified |
+| Tulpa broker `sephos-tulpa` | See [TULPA_INTEGRATION.md](TULPA_INTEGRATION.md) | 24 unit + 8 integration tests against real Tulpa 3.6.0 | Implemented and verified |
 | systemd sandbox for Tulpa sessions | Transient units as the caller with device, network and filesystem restrictions; polkit rule | Unit tests of the generated properties; Track A boot self-test | See [ENGINEERING_REPORT.md §5](ENGINEERING_REPORT.md) for the in-VM result |
 | Interlock daemon | `sephos-interlockd`: operator flag + GPIO e-stop, fail-safe heartbeat | 5 pytest cases (fake gpioget) | Implemented and verified (logic). Unverified against a physical e-stop. |
 | Audit log | SHA-256 hash chain, verify command, append-only via tmpfiles `+a` | Tamper, delete and reorder tests | Implemented and verified |

@@ -43,17 +43,29 @@ CLI. Classifications use the five audit levels from [FOUNDATION_AUDIT.md](FOUNDA
 ```text
  .RAV IDE ─┐   TULPA_BIN=/usr/lib/sephos/shims/tulpa (principal "ide")
  VS Code  ─┤
- shell    ─┼──► tulpa (shim = sephos-tulpa) ──► classify argv ──► policy decision ──► audit
- Tulpa AI ─┤        (principal from SEPHOS_PRINCIPAL)                    │
- TulpaTutor┘                                                             ▼
-                                         launch plan: systemd transient unit
-                                         (--uid caller, PrivateNetwork, DevicePolicy=closed,
-                                          DeviceAllow only for granted nodes, ProtectSystem …)
-                                                                         │
-                                         real toolchain: /usr/lib/sephos/tulpa/bin/tulpa
-                                                                         │
-                                   hardware sessions: interlock watchdog (50 ms) stops the unit
+ shell    ─┼──► tulpa (shim = sephos-tulpa, unprivileged)
+ Tulpa AI ─┤        │  request {args, cwd, principal, allow-listed env} + stdin/out/err fds (SCM_RIGHTS)
+ TulpaTutor┘        ▼
+        /run/sephos/tulpa-launcher.sock (0660 root:sephos-tulpa)
+        sephos-tulpa launcherd (root)
+          · caller = SO_PEERCRED uid/gid/pid; groups from /etc/passwd + /etc/group
+          · classify argv → policy decision (own interlock read) → audit (root, append-only)
+          · systemd-run --uid=<caller> --gid=<caller> --pipe  (unit sephos-tulpa-<principal>-<n>)
+              PrivateNetwork / PrivateDevices or DevicePolicy=closed + DeviceAllow, ProtectSystem=strict …
+          · watchdog: interlock engaged → kill unit (75); caller hung up → stop unit
+                         │
+        real toolchain: /usr/lib/sephos/tulpa/bin/tulpa  (stdio = the caller's terminal/pipes)
 ```
+
+The launcher exists because an unprivileged process can't start system transient units, and
+polkit can't limit `manage-units` to a name prefix for transient units. The Track A boot test
+proved this: the first image, which used a polkit rule, failed. Granting `manage-units` broadly
+would let any member start arbitrary root services. With the launcher, the privileged process
+decides policy for itself; it never trusts the client's own decision.
+
+Without the launcher socket (a developer machine, CI), the broker runs in-process. As root it
+uses systemd directly. As an ordinary user it runs simulation-only requests with a scrubbed
+environment and refuses anything physical.
 
 * **Toolchain discovery** (`toolchain.rs`). The broker looks in this order:
   `SEPHOS_TULPA_BIN`, `TULPA_BIN`, `/usr/lib/sephos/tulpa/bin/tulpa`, `/opt/tulpa/bin/tulpa`,
@@ -159,6 +171,6 @@ back to `~/.local/state/sephos/` and are marked `audit_fallback`.
 
 | Test | What it proves |
 |---|---|
-| `crates/sephos-tulpa` unit tests (22) | classification, policy, sandbox plans, interlock parsing, audit chain, package signing and rollback |
-| `crates/sephos-tulpa/tests/tulpa_integration.rs` (6) | Runs against the real Tulpa 3.6 binary. Simulated run works. Hardware is denied by default and for assistants. A missing interlock file reads as engaged. Engaging the interlock stops a running session in under 5 s. The shim is a drop-in `tulpa` and doesn't call itself. A missing toolchain reports exit 69. |
-| Track A boot self-test (`os/track-a/overlay/usr/lib/sephos/selftest.sh`) | The same checks inside a booted image, run as an unprivileged user through the shim, with the systemd sandbox |
+| `crates/sephos-tulpa` unit tests (24) | classification, policy, sandbox plans, interlock parsing, audit chain, package signing and rollback, `SCM_RIGHTS` / `SO_PEERCRED` plumbing, group resolution |
+| `crates/sephos-tulpa/tests/tulpa_integration.rs` (8) | Runs against the real Tulpa 3.6 binary. Simulated run works. The launcher re-checks policy, passes the caller's stdio and refuses unsandboxed hardware. Hardware is denied by default and for assistants. A missing interlock file reads as engaged. Engaging the interlock stops a running session in under 5 s. The shim is a drop-in `tulpa` and doesn't call itself. A missing toolchain reports exit 69. |
+| Track A boot self-test (`os/track-a/overlay/usr/lib/sephos/selftest.sh`, 14 checks) | The same checks inside a booted image, run as an unprivileged user through the shim → launcher → systemd sandbox. Results are in ENGINEERING_REPORT.md. |

@@ -1,0 +1,16 @@
+=== SephOS VirtualBox verification: inspect + Track B 
+== VBoxManage --version
+7.2.6r172322
+== list vms
+"purp" {b6470b8f-b81d-4d0b-a617-72cf22216726}
+"parrot" {3d5dc257-65b5-4876-b0ad-6655d5cd8893}
+== list runningvms
+"purp" {b6470b8f-b81d-4d0b-a617-72cf22216726}
+VBoxManage.exe : 0%...10%...20%...30%...40%...50%...60%...70%...80%...90%...100%
+At C:\Users\antho\VirtualBox VMs\SephOS-Test-Media\SephOS-VBox.ps1:38 char:10
++   $out = & $VBM @A 2>&1
++          ~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (0%...10%...20%....0%...90%...100%:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+exit=1 
