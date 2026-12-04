@@ -39,7 +39,11 @@ pub fn context(policy: &Policy, needs_physical: bool) -> Context {
             .as_deref()
             .map(sandbox::in_group)
             .unwrap_or(true),
-        sandbox_available: sandbox::use_systemd(policy, sandbox::systemd_available()),
+        // without the launcher only root can start system transient units
+        sandbox_available: sandbox::use_systemd(
+            policy,
+            sandbox::systemd_available() && sandbox::is_root(),
+        ),
     }
 }
 
@@ -77,38 +81,70 @@ pub fn execute(plan: &LaunchPlan, policy: &Policy, physical: bool) -> Result<i32
         cmd.env_clear();
         cmd.envs(plan.env.iter().map(|(k, v)| (k, v)));
     }
+    execute_command(cmd, plan, policy, physical, &|| false)
+}
+
+/// Spawn a prepared command and supervise it: stop it when the interlock engages (physical
+/// sessions) or when `cancelled()` turns true (the launcher's caller hung up).
+pub fn execute_command(
+    mut cmd: Command,
+    plan: &LaunchPlan,
+    policy: &Policy,
+    physical: bool,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<i32, String> {
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("cannot start {}: {e}", plan.program.display()))?;
-    if !physical {
-        let st = child.wait().map_err(|e| e.to_string())?;
-        return Ok(st.code().unwrap_or(1));
-    }
     loop {
         if let Some(st) = child.try_wait().map_err(|e| e.to_string())? {
             return Ok(st.code().unwrap_or(1));
         }
-        let s = interlock::read(&policy.interlock);
-        if !s.is_released() {
+        if physical {
+            let s = interlock::read(&policy.interlock);
+            if !s.is_released() {
+                stop_unit(plan);
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = record(
+                    policy,
+                    json!({"event": "interlock-stop", "unit": plan.unit, "detail": s.detail()}),
+                    false,
+                );
+                eprintln!(
+                    "sephos-tulpa: hardware session stopped: interlock {}",
+                    s.detail()
+                );
+                return Ok(EXIT_INTERLOCK);
+            }
+        }
+        if cancelled() {
             stop_unit(plan);
             let _ = child.kill();
             let _ = child.wait();
-            let _ = record(
-                policy,
-                json!({"event": "interlock-stop", "detail": s.detail()}),
-                false,
-            );
-            eprintln!(
-                "sephos-tulpa: hardware session stopped: interlock {}",
-                s.detail()
-            );
-            return Ok(EXIT_INTERLOCK);
+            return Ok(130);
         }
         std::thread::sleep(Duration::from_millis(50));
     }
 }
 
 pub fn run(args: &[String], opts: &Options) -> i32 {
+    // Unprivileged callers go through the root launcher when it is running: it alone may start
+    // sandboxed units, and it re-checks policy with kernel-verified credentials.
+    #[cfg(target_os = "linux")]
+    if !opts.dry_run
+        && (!sandbox::is_root() || std::env::var_os("SEPHOS_TULPA_USE_LAUNCHER").is_some())
+    {
+        let sock = crate::launcher::socket_path();
+        if sock.exists() {
+            if let Some(r) = crate::launcher::request(&sock, &opts.principal, args) {
+                for m in &r.messages {
+                    eprintln!("sephos-tulpa: {m}");
+                }
+                return r.code;
+            }
+        }
+    }
     let (policy, policy_path) = match Policy::load() {
         Ok(p) => p,
         Err(e) => {

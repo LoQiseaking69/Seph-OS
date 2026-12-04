@@ -14,6 +14,8 @@ check "tulpa-toolchain" bash -c '/usr/lib/sephos/tulpa/bin/tulpa -V | grep -q "^
 /usr/bin/sephos-tulpa doctor | sed 's/^/sephos-selftest:   /'
 for i in $(seq 1 20); do [ -f /run/sephos/interlock/state ] && break; sleep 0.5; done
 check "interlockd-heartbeat" test -f /run/sephos/interlock/state
+for i in $(seq 1 20); do [ -S /run/sephos/tulpa-launcher.sock ] && break; sleep 0.5; done
+check "launcher-socket" test -S /run/sephos/tulpa-launcher.sock
 check "interlock-fail-safe-engaged" bash -c '! /usr/bin/sephos-tulpa interlock status >/dev/null'
 out=$(cd /tmp && as_test tulpa /usr/share/sephos/examples/hello.rav 2>&1); rc=$?
 say "sim run (rc=$rc): $out"
@@ -22,7 +24,12 @@ out=$(cd /tmp && as_test tulpa --hw /usr/share/sephos/examples/hello.rav 2>&1); 
 say "hw run (rc=$rc): $out"
 check "tulpa-hardware-denied" test "$rc" -eq 77
 out=$(cd /tmp && as_test env SEPHOS_PRINCIPAL=ai-agent tulpa check /usr/share/sephos/examples/hello.rav 2>&1); rc=$?
+say "ai-agent check (rc=$rc): $out"
 check "ai-agent-may-check" test "$rc" -eq 0
+out=$(cd /tmp && as_test env SEPHOS_PRINCIPAL=ai-agent tulpa --hw /usr/share/sephos/examples/hello.rav 2>&1); rc=$?
+check "ai-agent-hardware-denied" bash -c "test $rc -eq 77 && grep -q 'never available to automated assistants' <<<\"\$0\"" "$out"
+check "sandboxed-unit-ran-as-caller" bash -c 'grep "\"event\":\"launch\"" /var/log/sephos/tulpa-audit.jsonl | grep -q "\"sandbox\":\"systemd\"" && grep "\"event\":\"launch\"" /var/log/sephos/tulpa-audit.jsonl | grep -q "\"uid\":$(id -u sephos-test)"'
+check "sim-session-has-no-network" bash -c 'grep "\"event\":\"launch\"" /var/log/sephos/tulpa-audit.jsonl | head -1 | grep -q "PrivateNetwork=yes"' 
 check "audit-chain-intact" /usr/bin/sephos-tulpa audit verify /var/log/sephos/tulpa-audit.jsonl
 check "audit-append-only" bash -c 'lsattr /var/log/sephos/tulpa-audit.jsonl 2>/dev/null | grep -q -- "-a-" || { echo "(append-only attribute unsupported on this filesystem)"; true; }'
 check "status-service" bash -c 'for i in $(seq 1 20); do python3 -c "import urllib.request,json;print(json.load(urllib.request.urlopen(\"http://127.0.0.1:3000/status\"))[\"status\"])" 2>/dev/null | grep -q Ready && exit 0; sleep 0.5; done; exit 1'

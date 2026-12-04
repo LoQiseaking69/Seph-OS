@@ -1,0 +1,16 @@
+[Unit]
+Description=SephOS Tulpa launcher (starts sandboxed Tulpa sessions for unprivileged callers)
+Documentation=file:///usr/share/doc/sephos/TULPA_INTEGRATION.md
+PartOf=sephos-services.target
+After=systemd-tmpfiles-setup.service systemd-sysusers.service
+
+[Service]
+ExecStart=/usr/lib/sephos/bin/sephos-tulpa launcherd --socket /run/sephos/tulpa-launcher.sock --group sephos-tulpa
+Restart=always
+RestartSec=1
+NoNewPrivileges=yes
+ProtectHome=read-only
+ProtectSystem=full
+
+[Install]
+WantedBy=sephos-services.target

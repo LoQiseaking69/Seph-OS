@@ -22,6 +22,8 @@ USAGE:
     sephos-tulpa interlock status                hardware interlock state
     sephos-tulpa audit verify [LOG]              verify the audit hash chain
     sephos-tulpa ide-env                         environment for .RAV IDE / editors
+    sephos-tulpa launcherd [--socket P] [--group G] [--policy FILE]
+                                                 root launcher daemon for unprivileged callers
     sephos-tulpa pkg keygen <out-prefix>         developer Ed25519 key pair (<prefix>.key, <prefix>.pub)
     sephos-tulpa pkg sign <dir> --name N --version V --seq S --key K <files...>
     sephos-tulpa pkg verify <dir> [--keyring DIR]
@@ -328,6 +330,24 @@ fn main() -> ExitCode {
                     1
                 }
                 None => 1,
+            }
+        }
+        #[cfg(target_os = "linux")]
+        "launcherd" => {
+            let socket = flag(&mut a, "--socket")
+                .map(PathBuf::from)
+                .unwrap_or_else(sephos_tulpa::launcher::socket_path);
+            let group = flag(&mut a, "--group").unwrap_or_else(|| "sephos-tulpa".into());
+            let policy = flag(&mut a, "--policy").map(PathBuf::from);
+            match sephos_tulpa::launcher::bind(&socket, Some(&group)) {
+                Ok(l) => {
+                    eprintln!("sephos-tulpa launcherd: listening on {}", socket.display());
+                    sephos_tulpa::launcher::serve(l, policy)
+                }
+                Err(e) => {
+                    eprintln!("sephos-tulpa launcherd: {}: {e}", socket.display());
+                    1
+                }
             }
         }
         "ide-env" => {

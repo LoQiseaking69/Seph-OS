@@ -35,7 +35,7 @@ inspect() {
 create_vm() {
   local vm="$1" track="$2" fw="$3"
   local os=Other_64 mem=256 cpus=1
-  [[ "$track" == a ]] && { os=Ubuntu_64; mem=3072; cpus=2; }
+  [[ "$track" == a ]] && { os=Ubuntu_64; mem=2048; cpus=2; }
   "$VBM" createvm --name "$vm" --ostype "$os" --register
   "$VBM" modifyvm "$vm" --memory "$mem" --cpus "$cpus" --firmware "$fw" --ioapic on \
       --graphicscontroller vmsvga --vram 32 --audio-driver none --usb off \

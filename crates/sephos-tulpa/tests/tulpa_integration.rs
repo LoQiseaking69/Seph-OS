@@ -224,3 +224,107 @@ fn missing_toolchain_is_reported_not_guessed() {
         .unwrap();
     assert_eq!(out.status.code(), Some(69));
 }
+
+#[cfg(target_os = "linux")]
+mod launcher {
+    use super::*;
+
+    struct Daemon(std::process::Child);
+    impl Drop for Daemon {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    fn start(e: &Env, t: &Path) -> (Daemon, PathBuf) {
+        let sock = e.dir.join("launcher.sock");
+        let d = Command::new(env!("CARGO_BIN_EXE_sephos-tulpa"))
+            .args([
+                "launcherd",
+                "--socket",
+                sock.to_str().unwrap(),
+                "--group",
+                "nonexistent-group",
+            ])
+            .args(["--policy", e.policy.to_str().unwrap()])
+            .env("SEPHOS_TULPA_BIN", t)
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        for _ in 0..100 {
+            if sock.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        (Daemon(d), sock)
+    }
+
+    fn client(e: &Env, sock: &Path, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_sephos-tulpa"))
+            .args(args)
+            .current_dir(&e.dir)
+            .env("SEPHOS_TULPA_SOCKET", sock)
+            .env("SEPHOS_TULPA_USE_LAUNCHER", "1")
+            // the client must not need the policy or the toolchain: the launcher owns both
+            .env("SEPHOS_TULPA_POLICY", e.dir.join("absent.json"))
+            .env("SEPHOS_TULPA_BIN", e.dir.join("absent-tulpa"))
+            .output()
+            .unwrap()
+    }
+
+    #[test]
+    fn launcher_runs_simulation_with_the_callers_stdio() {
+        let Some(t) = tulpa() else { return };
+        let e = env("launch", base_policy(&["simulate"], &["simulate"]));
+        let (_d, sock) = start(&e, &t);
+        let out = client(&e, &sock, &["run", "--", "hello.rav"]);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).trim(),
+            "Hello from SephOS"
+        );
+        let log = std::fs::read_to_string(&e.audit).unwrap();
+        let first: serde_json::Value = serde_json::from_str(log.lines().next().unwrap()).unwrap();
+        assert_eq!(first["via"], "launcher");
+        assert_eq!(first["event"], "launch");
+        assert_eq!(first["uid"].as_u64(), Some(unsafe { libc_getuid() } as u64));
+    }
+
+    #[test]
+    fn launcher_rechecks_policy_and_refuses_unsandboxed_hardware() {
+        let Some(t) = tulpa() else { return };
+        let e = env(
+            "ldeny",
+            base_policy(&["simulate", "hardware"], &["simulate"]),
+        );
+        std::fs::write(&e.state, "released").unwrap();
+        let (_d, sock) = start(&e, &t);
+        let out = client(
+            &e,
+            &sock,
+            &["run", "--as", "ai-agent", "--", "--hw", "hello.rav"],
+        );
+        assert_eq!(out.status.code(), Some(77));
+        assert!(String::from_utf8_lossy(&out.stderr)
+            .contains("never available to automated assistants"));
+        // policy allows unsandboxed hardware locally, but the launcher never runs hardware outside systemd
+        let out = client(&e, &sock, &["run", "--", "--hw", "hello.rav"]);
+        assert_eq!(
+            out.status.code(),
+            Some(77),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    extern "C" {
+        #[link_name = "getuid"]
+        fn libc_getuid() -> u32;
+    }
+}

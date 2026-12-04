@@ -89,7 +89,7 @@ echo sephos > "$root/etc/hostname"
 chroot "$root" bash -c '
   set -e
   systemd-sysusers
-  systemctl enable sephos-services.target sephos-interlockd.service sephos-status.service sephos-selftest.service NetworkManager.service ssh.service
+  systemctl enable sephos-services.target sephos-interlockd.service sephos-status.service sephos-tulpa-launcher.service sephos-selftest.service NetworkManager.service ssh.service
   if [ -n "'"${SEPHOS_DEV_PASSWORD:-}"'" ]; then
     id sephos >/dev/null 2>&1 || useradd -m -s /bin/bash -G sudo,sephos-tulpa,sephos-hw sephos
     echo "sephos:'"${SEPHOS_DEV_PASSWORD:-}"'" | chpasswd

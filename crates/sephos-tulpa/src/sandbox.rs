@@ -94,6 +94,10 @@ pub fn in_group(group: &str) -> bool {
     }
 }
 
+pub fn is_root() -> bool {
+    caller_ids().map(|(u, _)| u == 0).unwrap_or(false)
+}
+
 /// Real uid/gid of this process (Linux `/proc/self/status`), used so the transient unit runs as
 /// the caller and never as root.
 pub fn caller_ids() -> Option<(u32, u32)> {
@@ -193,7 +197,33 @@ pub fn plan(
     systemd: bool,
     ids: Option<(u32, u32)>,
 ) -> LaunchPlan {
-    let env = scrubbed_env(principal);
+    plan_with_env(
+        policy,
+        req,
+        tulpa,
+        args,
+        principal,
+        workdir,
+        systemd,
+        ids,
+        scrubbed_env(principal),
+    )
+}
+
+/// As [`plan`], with an explicit environment (the launcher passes the caller's allow-listed
+/// variables rather than its own).
+#[allow(clippy::too_many_arguments)]
+pub fn plan_with_env(
+    policy: &Policy,
+    req: &Request,
+    tulpa: &Path,
+    args: &[String],
+    principal: &str,
+    workdir: &Path,
+    systemd: bool,
+    ids: Option<(u32, u32)>,
+    env: Vec<(String, String)>,
+) -> LaunchPlan {
     if !systemd {
         return LaunchPlan {
             kind: Kind::Direct,

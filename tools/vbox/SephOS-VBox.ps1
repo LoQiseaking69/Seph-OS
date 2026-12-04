@@ -35,15 +35,19 @@ function Find-VBoxManage {
 $VBM = Find-VBoxManage
 
 function VBox { param([Parameter(ValueFromRemainingArguments = $true)][string[]]$A)
-  $out = & $VBM @A 2>&1
-  if ($LASTEXITCODE -ne 0) { throw "VBoxManage $($A -join ' ') failed: $out" }
+  # VBoxManage writes progress ("0%...100%") to stderr. Windows PowerShell 5.1 turns redirected
+  # native stderr into error records, which 'Stop' would make fatal, so judge by exit code only.
+  $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  try { $out = & $VBM @A 2>&1 | ForEach-Object { "$_" } } finally { $ErrorActionPreference = $prev }
+  if ($LASTEXITCODE -ne 0) { throw "VBoxManage $($A -join ' ') failed: $($out -join ' ')" }
   return $out
 }
 function Guard([string]$name) { if (-not $name.StartsWith('SephOS-')) { throw "refusing to touch VM '$name': harness VMs must be named SephOS-*" } }
 function VmExists([string]$name) { (& $VBM list vms) -match "^`"$([regex]::Escape($name))`" " }
 function VmRunning([string]$name) { (& $VBM list runningvms) -match "^`"$([regex]::Escape($name))`" " }
 function HasSnapshot([string]$name, [string]$snap) {
-  $l = & $VBM snapshot $name list --machinereadable 2>$null
+  $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  try { $l = & $VBM snapshot $name list --machinereadable 2>$null } finally { $ErrorActionPreference = $prev }
   return [bool]($l -match "=`"$([regex]::Escape($snap))`"$")
 }
 
@@ -71,7 +75,7 @@ switch ($Command) {
     $isoAbs = (Resolve-Path $Iso).Path
     if (-not $Vm) { $Vm = "SephOS-Track$($Track.ToUpper())-Test" }
     Guard $Vm
-    if ($Track -eq 'a') { $ok = 'SEPHOS-TRACKA-SELFTEST-PASS'; $bad = 'SEPHOS-TRACKA-SELFTEST-FAIL|Kernel panic'; $os = 'Ubuntu_64'; $mem = 3072; $cpus = 2 }
+    if ($Track -eq 'a') { $ok = 'SEPHOS-TRACKA-SELFTEST-PASS'; $bad = 'SEPHOS-TRACKA-SELFTEST-FAIL|Kernel panic'; $os = 'Ubuntu_64'; $mem = 2048; $cpus = 2 }
     else { $ok = 'SEPHOS-TRACKB-BOOT-OK'; $bad = 'SEPHOS-TRACKB-BOOT-FAILED|KERNEL PANIC'; $os = 'Other_64'; $mem = 256; $cpus = 1 }
 
     $ts = (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ')

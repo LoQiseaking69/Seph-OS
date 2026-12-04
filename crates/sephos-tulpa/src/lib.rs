@@ -12,6 +12,7 @@
 //! * [`sandbox`] turns a decision into a launch plan (systemd transient unit with device,
 //!   network and filesystem restrictions, or a plain exec when only simulation is granted);
 //! * [`audit`] appends hash-chained JSON audit records;
+//! * [`launcher`] is the root daemon that starts sandboxed sessions for unprivileged callers;
 //! * [`package`] verifies Ed25519-signed package manifests with rollback protection.
 //!
 //! Hardware is never the default: a Tulpa program runs on Tulpa's in-memory simulator unless the
@@ -22,6 +23,8 @@ pub mod audit;
 pub mod capability;
 pub mod hex;
 pub mod interlock;
+#[cfg(target_os = "linux")]
+pub mod launcher;
 pub mod package;
 pub mod policy;
 pub mod runner;

@@ -214,6 +214,7 @@ dependencies = [
 name = "sephos-tulpa"
 version = "0.2.0"
 dependencies = [
+ "libc",
  "ring",
  "serde",
  "serde_json",
