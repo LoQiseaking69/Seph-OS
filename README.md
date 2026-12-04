@@ -81,6 +81,7 @@ ICP does not replace motherboard firmware, a bootloader or local cryptographic t
 - [Robotics and hardware platform](docs/ROBOTICS_PLATFORM.md)
 - [Phased roadmap](docs/ROADMAP.md)
 - [Tulpa integration](docs/TULPA_INTEGRATION.md)
+- [Branding (HermiTech theme)](docs/BRANDING.md)
 - [Engineering report for the Tulpa integration branch](docs/ENGINEERING_REPORT.md)
 - [Existing ZedBoard U-Boot guide](docs/uboot_setup.md)
 

@@ -7,9 +7,8 @@ ConditionKernelCommandLine=sephos.selftest=1
 [Service]
 Type=oneshot
 ExecStart=/usr/lib/sephos/selftest.sh
-StandardOutput=journal+console
-StandardError=journal+console
-TTYPath=/dev/ttyS0
+StandardOutput=journal
+StandardError=journal
 
 [Install]
 WantedBy=multi-user.target

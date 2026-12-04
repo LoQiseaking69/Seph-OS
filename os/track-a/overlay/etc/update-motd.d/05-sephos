@@ -1,0 +1,15 @@
+#!/bin/sh
+# SephOS status at login (HermiTech theme)
+C='\033[1;96m'; M='\033[1;95m'; W='\033[0;37m'; D='\033[2;37m'; G='\033[1;92m'; R='\033[0m'
+tv=$(/usr/lib/sephos/tulpa/bin/tulpa -V 2>/dev/null | awk '{print $2}')
+il=$(cat /run/sephos/interlock/state 2>/dev/null || echo unknown)
+[ "$il" = released ] && ilc="$M$il (actuators enabled)" || ilc="$G$il (actuators safe)"
+[ -S /run/sephos/tulpa-launcher.sock ] && ln="${G}online" || ln="${M}offline"
+. /etc/sephos/release 2>/dev/null
+printf "\n${C}  ◢◤ SEPHOS${W}  ·  HermiTech Holdings${R}\n"
+printf "${D}  ──────────────────────────────────────────────${R}\n"
+printf "${C}  ▸${W} tulpa        ${C}%s${R}\n" "${tv:-missing}"
+printf "${C}  ▸${W} interlock    %b${R}\n" "$ilc"
+printf "${C}  ▸${W} launcher     %b${R}\n" "$ln"
+printf "${C}  ▸${W} build        ${D}%s · %s${R}\n" "${SEPHOS_COMMIT:-?}" "${SEPHOS_PROFILE:-?}"
+printf "${D}  try:${W} tulpa /usr/share/sephos/examples/hello.rav   ${D}·${W} sephos-tulpa doctor${R}\n\n"

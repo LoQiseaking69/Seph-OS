@@ -1,0 +1,61 @@
+# SephOS GRUB theme (HermiTech): 1280x720 artwork, scales to the boot resolution.
+title-text: ""
+desktop-image: "background.png"
+desktop-image-scale-method: "stretch"
+desktop-color: "#060910"
+terminal-font: "Share Tech Mono Regular 16"
+terminal-box: "term_*.png"
+terminal-left: "0"
+terminal-top: "0"
+terminal-width: "100%"
+terminal-height: "100%"
+terminal-border: "0"
+
++ boot_menu {
+    left = 22%
+    top = 34%
+    width = 56%
+    height = 38%
+    item_font = "Orbitron Regular 20"
+    item_color = "#8a8aaa"
+    selected_item_font = "Orbitron Bold 20"
+    selected_item_color = "#00f0ff"
+    item_height = 44
+    item_padding = 14
+    item_spacing = 10
+    selected_item_pixmap_style = "select_*.png"
+    scrollbar = false
+}
+
++ progress_bar {
+    id = "__timeout__"
+    left = 22%
+    top = 76%
+    width = 56%
+    height = 6
+    bg_color = "#12121e"
+    fg_color = "#ff2e9d"
+    border_color = "#00f0ff"
+    show_text = false
+}
+
++ label {
+    id = "__timeout__"
+    left = 22%
+    top = 79%
+    width = 56%
+    align = "center"
+    color = "#e0e0ff"
+    font = "Share Tech Mono Regular 16"
+    text = "> booting in %d s   |   arrows select   |   e edit   |   c console"
+}
+
++ label {
+    left = 0
+    top = 94%
+    width = 100%
+    align = "center"
+    color = "#8a8aaa"
+    font = "Share Tech Mono Regular 14"
+    text = "SephOS  //  HermiTech Holdings  //  Track A (Linux LTS)"
+}

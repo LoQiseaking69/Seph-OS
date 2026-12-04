@@ -2,6 +2,8 @@
 # SephOS Track A boot self-test. Prints SEPHOS-TRACKA-SELFTEST-PASS / -FAIL to the console
 # (ttyS0 in VirtualBox/QEMU serial logs). Runs Tulpa as an unprivileged test user.
 set -u
+# results go to the journal and the first serial port (harness logs), not over the login screen
+exec > >(tee -a /dev/ttyS0) 2>&1
 fails=0
 say() { echo "sephos-selftest: $*"; }
 check() { local name="$1"; shift; if "$@"; then say "PASS $name"; else say "FAIL $name"; fails=$((fails+1)); fi; }
@@ -33,8 +35,8 @@ check "sim-session-has-no-network" bash -c 'grep "\"event\":\"launch\"" /var/log
 check "audit-chain-intact" /usr/bin/sephos-tulpa audit verify /var/log/sephos/tulpa-audit.jsonl
 check "audit-append-only" bash -c 'lsattr /var/log/sephos/tulpa-audit.jsonl 2>/dev/null | grep -q -- "-a-" || { echo "(append-only attribute unsupported on this filesystem)"; true; }'
 check "status-service" bash -c 'for i in $(seq 1 20); do python3 -c "import urllib.request,json;print(json.load(urllib.request.urlopen(\"http://127.0.0.1:3000/status\"))[\"status\"])" 2>/dev/null | grep -q Ready && exit 0; sleep 0.5; done; exit 1'
+check "plymouth-theme-sephos" bash -c 'readlink -f /usr/share/plymouth/themes/default.plymouth | grep -q /sephos/sephos.plymouth && grep -qx Theme=sephos /etc/plymouth/plymouthd.conf'
+check "admin-account" bash -c 'id -nG "$(getent group sudo | cut -d: -f4 | tr , "\n" | head -1)" | grep -qw sephos-tulpa'
 check "sephos-cli" bash -c 'sephos status | python3 -c "import json,sys; assert json.load(sys.stdin)[\"status\"]==\"Ready\""'
 if [ "$fails" -eq 0 ]; then echo "SEPHOS-TRACKA-SELFTEST-PASS"; else echo "SEPHOS-TRACKA-SELFTEST-FAIL ($fails)"; fi
-# mirror to the first serial port as well, for headless VirtualBox --uartfile capture
-{ [ "$fails" -eq 0 ] && echo "SEPHOS-TRACKA-SELFTEST-PASS" || echo "SEPHOS-TRACKA-SELFTEST-FAIL ($fails)"; } > /dev/ttyS0 2>/dev/null || true
 exit 0

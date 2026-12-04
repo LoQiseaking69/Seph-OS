@@ -1,0 +1,185 @@
+# SephOS boot splash: HermiTech theme (Plymouth script plugin).
+# Assets are drawn for a 1920x1080 screen and scaled to the real one.
+
+Window.SetBackgroundTopColor(0.024, 0.035, 0.063);
+Window.SetBackgroundBottomColor(0.071, 0.071, 0.118);
+
+W = Window.GetWidth();
+H = Window.GetHeight();
+S = H / 1080;
+if (W / 1920 < S) S = W / 1920;
+
+fun load(name) {
+    img = Image(name);
+    return img.Scale(Math.Int(img.GetWidth() * S), Math.Int(img.GetHeight() * S));
+}
+
+fun place(img, cx, cy, z) {
+    sp = Sprite(img);
+    sp.SetPosition(Math.Int(cx - img.GetWidth() / 2), Math.Int(cy - img.GetHeight() / 2), z);
+    return sp;
+}
+
+CX = W / 2;
+CY = H * 0.37;
+
+bg = Sprite(Image("background.png").Scale(W, H));
+bg.SetZ(-100);
+hud = Sprite(Image("hud.png").Scale(W, H));
+hud.SetZ(-90);
+hud.SetOpacity(0.0);
+
+ring_img = load("ring.png");
+ring = place(ring_img, CX, CY, -10);
+ring.SetOpacity(0.0);
+
+glow_img = load("raven-glow.png");
+glow = place(glow_img, CX, CY, -5);
+glow.SetOpacity(0.0);
+raven_img = load("raven.png");
+raven = place(raven_img, CX, CY, 0);
+raven.SetOpacity(0.0);
+
+word_img = load("wordmark.png");
+WY = H * 0.715;
+word = place(word_img, CX, WY, 10);
+word.SetOpacity(0.0);
+word_m = place(load("wordmark-m.png"), CX, WY, 9);
+word_m.SetOpacity(0.0);
+word_v = place(load("wordmark-v.png"), CX, WY, 8);
+word_v.SetOpacity(0.0);
+tag = place(load("tagline.png"), CX, H * 0.79 + 20 * S, 10);
+tag.SetOpacity(0.0);
+
+track_img = load("bar-track.png");
+BX = CX - track_img.GetWidth() / 2;
+BY = H * 0.86;
+track = Sprite(track_img);
+track.SetPosition(Math.Int(BX), Math.Int(BY), 20);
+fill_src = Image("bar-fill.png");
+FILL_W = track_img.GetWidth();
+FILL_H = track_img.GetHeight();
+fill = Sprite();
+fill.SetPosition(Math.Int(BX), Math.Int(BY), 21);
+spark_img = load("spark.png");
+spark = Sprite(spark_img);
+spark.SetZ(22);
+
+for (i = 0; i < 6; i++) status_img[i] = load("status-" + i + ".png");
+status_down = load("status-down.png");
+status = Sprite();
+status.SetZ(20);
+fun show_status(img) {
+    status.SetImage(img);
+    status.SetPosition(Math.Int(CX - img.GetWidth() / 2), Math.Int(BY + 26 * S), 20);
+}
+show_status(status_img[0]);
+
+scan_img = Image("scanline.png").Scale(W, Math.Int(90 * S));
+scan = Sprite(scan_img);
+scan.SetZ(30);
+
+node_c = load("node-c.png");
+node_m = load("node-m.png");
+for (i = 0; i < 6; i++) {
+    if (i % 2 == 0) nodes[i] = Sprite(node_c); else nodes[i] = Sprite(node_m);
+    nodes[i].SetZ(5);
+}
+
+progress = 0;
+t = 0;
+mode = Plymouth.GetMode();
+if (mode == "shutdown" || mode == "reboot") show_status(status_down);
+
+fun clamp01(x) { if (x < 0) return 0; if (x > 1) return 1; return x; }
+
+fun refresh() {
+    t++;
+    # intro: HUD, ring, raven and wordmark fade in over the first ~1.5 s (50 fps)
+    hud.SetOpacity(clamp01(t / 40));
+    ring.SetOpacity(clamp01((t - 10) / 40) * 0.9);
+    raven.SetOpacity(clamp01((t - 20) / 45));
+    tag.SetOpacity(clamp01((t - 55) / 40));
+
+    # raven breathes: magenta halo pulses under the cyan outline
+    glow.SetOpacity(clamp01((t - 20) / 45) * (0.35 + 0.30 * Math.Sin(t * 0.07)));
+
+    # wordmark: fade in, then a short RGB-split glitch every ~4 s
+    w = clamp01((t - 40) / 35);
+    word.SetOpacity(w);
+    g = t % 200;
+    if (g > 186 && t > 80) {
+        off = (Math.Int(t * 7) % 9) - 4;
+        word_m.SetPosition(Math.Int(CX - word_img.GetWidth() / 2 + off * S * 3), Math.Int(WY - word_img.GetHeight() / 2), 9);
+        word_v.SetPosition(Math.Int(CX - word_img.GetWidth() / 2 - off * S * 3), Math.Int(WY - word_img.GetHeight() / 2 + S * 2), 8);
+        word_m.SetOpacity(w);
+        word_v.SetOpacity(w);
+        word.SetOpacity(w * 0.75);
+    } else {
+        word_m.SetOpacity(0);
+        word_v.SetOpacity(0);
+    }
+
+    # six nodes orbit the raven on a tilted ellipse
+    R = 300 * S;
+    for (i = 0; i < 6; i++) {
+        a = t * 0.025 + i * (Math.Pi / 3);
+        x = CX + R * Math.Cos(a);
+        y = CY + R * 0.34 * Math.Sin(a) + R * 0.18 * Math.Cos(a);
+        nodes[i].SetX(Math.Int(x - node_c.GetWidth() / 2));
+        nodes[i].SetY(Math.Int(y - node_c.GetHeight() / 2));
+        if (Math.Sin(a) < 0) nodes[i].SetZ(-8); else nodes[i].SetZ(5);
+        nodes[i].SetOpacity(clamp01((t - 30) / 40) * (0.55 + 0.45 * Math.Sin(a)));
+    }
+
+    # scanline sweeps top to bottom every 4 s
+    scan.SetY(Math.Int(((t * 6) % (H + 180)) - 90 * S));
+
+    # progress bar + head spark
+    p = clamp01(progress);
+    fw = Math.Int(FILL_W * p);
+    if (fw < 1) fw = 1;
+    fill.SetImage(fill_src.Scale(fw, FILL_H));
+    spark.SetPosition(Math.Int(BX + fw - spark_img.GetWidth() / 2), Math.Int(BY + FILL_H / 2 - spark_img.GetHeight() / 2), 22);
+    spark.SetOpacity(0.6 + 0.4 * Math.Sin(t * 0.3));
+
+    if (mode != "shutdown" && mode != "reboot") {
+        k = Math.Int(p * 5.999);
+        show_status(status_img[k]);
+    }
+}
+Plymouth.SetRefreshFunction(refresh);
+
+fun boot_progress(duration, value) {
+    # Plymouth's estimate can stall; never let the bar look frozen
+    timed = duration / 40;
+    if (timed > value) value = timed;
+    if (value > progress) progress = value;
+}
+Plymouth.SetBootProgressFunction(boot_progress);
+
+# ---- password / question prompts (encrypted disks)
+entry_img = load("entry.png");
+bullet_img = load("bullet.png");
+entry = Sprite();
+entry.SetZ(50);
+fun clear_prompt() {
+    entry.SetOpacity(0);
+    for (i = 0; bullets[i]; i++) bullets[i].SetOpacity(0);
+}
+fun display_password(prompt, count) {
+    entry.SetImage(entry_img);
+    entry.SetPosition(Math.Int(CX - entry_img.GetWidth() / 2), Math.Int(BY - 90 * S), 50);
+    entry.SetOpacity(1);
+    for (i = 0; bullets[i]; i++) bullets[i].SetOpacity(0);
+    for (i = 0; i < count && i < 24; i++) {
+        if (!bullets[i]) bullets[i] = Sprite(bullet_img);
+        bullets[i].SetPosition(Math.Int(CX - entry_img.GetWidth() / 2 + 24 * S + i * 22 * S), Math.Int(BY - 90 * S + entry_img.GetHeight() / 2 - bullet_img.GetHeight() / 2), 51);
+        bullets[i].SetOpacity(1);
+    }
+}
+Plymouth.SetDisplayPasswordFunction(display_password);
+Plymouth.SetDisplayNormalFunction(clear_prompt);
+
+fun quit() { progress = 1; refresh(); }
+Plymouth.SetQuitFunction(quit);
