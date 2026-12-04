@@ -64,7 +64,7 @@ extra="casper initramfs-tools libpam-systemd polkitd systemd-resolved network-ma
 # HermiTech login screens are live HTML/JS over the concept art
 dpkgs="xserver-xorg-core xserver-xorg-video-vmware xserver-xorg-video-fbdev xserver-xorg-video-qxl \
   xserver-xorg-input-libinput x11-xserver-utils dbus-x11 lightdm xfce4-session xfwm4 xfce4-panel \
-  xfdesktop4 xfce4-terminal xfce4-settings xfce4-appfinder thunar adwaita-icon-theme fonts-dejavu-core \
+  xfdesktop4 xfce4-terminal xfce4-settings xfce4-appfinder thunar adwaita-icon-theme gnome-themes-extra zenity elementary-xfce-icon-theme fonts-dejavu-core \
   python3-gi python3-pyqt5 python3-pyqt5.qtwebengine python3-ruamel.yaml python3-pyinotify \
   gir1.2-lightdm-1 liblightdm-gobject-1-0"
 [[ $desktop -eq 1 ]] && extra="$extra $dpkgs"
@@ -153,6 +153,7 @@ autologin-user=
 greeter-session=web-greeter
 greeter-hide-users=true
 user-session=xfce
+display-setup-script=/usr/lib/sephos/display-setup.sh
 LDM
   sed -i -e 's/^\( *\)theme: .*/\1theme: sephos/' -e 's/^\( *\)detect_theme_errors: .*/\1detect_theme_errors: False/' \
     -e 's#^\( *\)background_images_dir: .*#\1background_images_dir: /usr/share/backgrounds/sephos#' "$root/etc/lightdm/web-greeter.yml"
