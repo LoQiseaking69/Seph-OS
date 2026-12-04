@@ -30,9 +30,9 @@ terminal-border: "0"
 + progress_bar {
     id = "__timeout__"
     left = 22%
-    top = 76%
+    top = 72%
     width = 56%
-    height = 6
+    height = 8
     bg_color = "#12121e"
     fg_color = "#ff2e9d"
     border_color = "#00f0ff"
@@ -42,7 +42,7 @@ terminal-border: "0"
 + label {
     id = "__timeout__"
     left = 22%
-    top = 79%
+    top = 77%
     width = 56%
     align = "center"
     color = "#e0e0ff"

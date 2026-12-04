@@ -158,7 +158,10 @@ insmod gfxterm
 insmod png
 set gfxmode=1280x720,1024x768,auto
 set gfxpayload=keep
-for f in /boot/grub/themes/sephos/*.pf2; do loadfont "\$f"; done
+loadfont /boot/grub/themes/sephos/orbitron-medium-20.pf2
+loadfont /boot/grub/themes/sephos/orbitron-bold-20.pf2
+loadfont /boot/grub/themes/sephos/sharetech-16.pf2
+loadfont /boot/grub/themes/sephos/sharetech-14.pf2
 terminal_input console serial
 terminal_output gfxterm
 set theme=/boot/grub/themes/sephos/theme.txt
