@@ -1,0 +1,7 @@
+[Unit]
+Description=SephOS service plane
+Wants=sephos-interlockd.service sephos-status.service sephos-tulpa-launcher.service
+After=network.target
+
+[Install]
+WantedBy=multi-user.target

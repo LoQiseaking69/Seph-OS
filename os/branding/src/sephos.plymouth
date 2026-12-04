@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=SephOS (HermiTech)
+Description=SephOS boot animation in the HermiTech theme: neon raven, orbit ring, scanline, glitch wordmark
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/sephos
+ScriptFile=/usr/share/plymouth/themes/sephos/sephos.script

@@ -1,0 +1,17 @@
+# Track B kernel build settings. The canonical target is the bare-metal x86_64-unknown-none.
+# x86_64-unknown-linux-gnu is accepted as a fallback for hosts that cannot download the
+# bare-metal standard library (the boot code enables SSE, and nothing enables interrupts, so the
+# hosted target's SSE use and red zone are safe at this milestone); see tools/trackb/build-iso.sh.
+[target.x86_64-unknown-none]
+rustflags = ["-C", "link-arg=-Tlinker.ld", "-C", "relocation-model=static", "-C", "code-model=kernel"]
+
+[target.x86_64-unknown-linux-gnu]
+rustflags = [
+  "-C", "relocation-model=static",
+  "-C", "link-arg=-nostartfiles",
+  "-C", "link-arg=-nostdlib",
+  "-C", "link-arg=-static",
+  "-C", "link-arg=-no-pie",
+  "-C", "link-arg=-Wl,-Tlinker.ld",
+  "-C", "link-arg=-Wl,--build-id=none",
+]

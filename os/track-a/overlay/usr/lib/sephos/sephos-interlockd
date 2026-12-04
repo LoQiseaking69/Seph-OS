@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""SephOS interlock mirror daemon (runs as root under systemd).
+
+Publishes the actuator-enable state to /run/sephos/interlock/state as ``released`` or
+``engaged`` once per period (a heartbeat: the broker treats a stale file as engaged).
+
+``released`` requires BOTH:
+  * the operator enable flag (root-only file, written by ``sephos-interlockd --operator enable``)
+  * the hardware e-stop input reading "not pressed" (a GPIO line via libgpiod's gpioget), unless
+    the station has no e-stop input and ``allow_without_estop`` is explicitly true.
+
+Any error (unreadable config, gpioget failure, unknown value) yields ``engaged``. This daemon
+mirrors the hardware circuit for software consumers; it is not itself the emergency stop. The
+e-stop must also remove actuator power in hardware (docs/ROBOTICS_PLATFORM.md).
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from typing import Callable, Dict, Optional, Tuple
+
+DEFAULT_CONFIG = "/etc/sephos/interlock.json"
+
+
+def read_gpio(spec: Dict, run: Callable = subprocess.run) -> Optional[bool]:
+    """Return True if the e-stop is pressed, False if not, None if unknown."""
+    chip, line = str(spec.get("chip", "gpiochip0")), int(spec["line"])
+    chip = os.path.basename(chip)
+    try:
+        r = run(["gpioget", "-c", chip, str(line)], capture_output=True, text=True, timeout=2)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if r.returncode != 0:
+        return None
+    out = r.stdout.strip().lower()
+    if out.endswith("=active") or out == "1":
+        active = True
+    elif out.endswith("=inactive") or out == "0":
+        active = False
+    else:
+        return None
+    # the line is "active" when the e-stop circuit is closed/OK unless wired active-low
+    pressed_when_active = bool(spec.get("pressed_when_active", False))
+    return active if pressed_when_active else not active
+
+
+def compute_state(cfg: Dict, operator_text: Optional[str], estop_pressed: Optional[bool]) -> Tuple[str, str]:
+    if (operator_text or "").strip() != "enable":
+        return "engaged", "operator has not enabled actuators"
+    etype = cfg.get("estop", {}).get("type", "none")
+    if etype == "none":
+        if cfg.get("allow_without_estop") is True:
+            return "released", "no e-stop input configured (allow_without_estop)"
+        return "engaged", "no e-stop input configured"
+    if estop_pressed is None:
+        return "engaged", "e-stop input unreadable"
+    if estop_pressed:
+        return "engaged", "e-stop pressed"
+    return "released", "operator enabled, e-stop clear"
+
+
+def write_atomic(path: str, text: str) -> None:
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+    with os.fdopen(fd, "w") as f:
+        f.write(text + "\n")
+    os.replace(tmp, path)
+
+
+def load_config(path: str) -> Dict:
+    with open(path, "r", encoding="utf-8") as f:
+        cfg = json.load(f)
+    if not isinstance(cfg, dict):
+        raise ValueError("config must be an object")
+    return cfg
+
+
+def tick(cfg: Dict, run: Callable = subprocess.run) -> Tuple[str, str]:
+    try:
+        with open(cfg.get("operator_file", "/run/sephos/interlock/operator"), "r", encoding="utf-8") as f:
+            op = f.read()
+    except OSError:
+        op = None
+    estop = cfg.get("estop", {})
+    pressed = read_gpio(estop, run) if estop.get("type") == "gpio" else None
+    return compute_state(cfg, op, pressed)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--config", default=DEFAULT_CONFIG)
+    ap.add_argument("--operator", choices=["enable", "disable"], help="set the operator flag and exit")
+    ap.add_argument("--once", action="store_true")
+    a = ap.parse_args(argv)
+    try:
+        cfg = load_config(a.config)
+    except (OSError, ValueError) as e:
+        cfg = {"estop": {"type": "invalid"}}
+        print(f"sephos-interlockd: config error ({e}); holding engaged", file=sys.stderr)
+    state_file = cfg.get("state_file", "/run/sephos/interlock/state")
+    if a.operator:
+        if os.geteuid() != 0:
+            print("sephos-interlockd: only root may change the operator flag", file=sys.stderr)
+            return 77
+        write_atomic(cfg.get("operator_file", "/run/sephos/interlock/operator"), a.operator)
+        return 0
+    os.makedirs(os.path.dirname(state_file), exist_ok=True)
+    last = None
+    while True:
+        state, why = tick(cfg)
+        write_atomic(state_file, state)
+        if (state, why) != last:
+            print(f"sephos-interlockd: {state} ({why})", flush=True)
+            last = (state, why)
+        if a.once:
+            return 0
+        time.sleep(float(cfg.get("period_secs", 1.0)))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

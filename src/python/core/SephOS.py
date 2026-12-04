@@ -1,104 +1,172 @@
+"""SephOS operator CLI.
+
+Repairs relative to the original prototype:
+
+* The CLI no longer dlopen()s ``sephoslib.so`` at import time for four C symbols that no Rust
+  code ever exported; importing the module could only crash. The Rust services are reached
+  through the PyO3 extension ``sephos_kernel`` (src/rust/Kernel/Kernel.rs) when it is built,
+  and the CLI reports clearly when it is not.
+* ``kernel`` was referenced by every command but never created; it is now created lazily.
+* System actions (shutdown, network restart, time sync) go through systemd on Track A and are
+  refused elsewhere instead of pretending to succeed. They require ``--yes``.
+* ``sephos tulpa ...`` runs the Tulpa toolchain through the SephOS broker (sephos-tulpa).
+"""
+
 import json
 import logging
 import os
+import shutil
 import subprocess
-from datetime import datetime
-from typer import Typer, echo
-from cffi import FFI  # Using CFFI to interface with Rust
+from datetime import datetime, timezone
+from typing import Any, Callable, Dict, List, Optional
 
-app = Typer()
+log = logging.getLogger("sephos")
 
-# Configure logging
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+BROKER_ENV = "SEPHOS_TULPA_BROKER"
 
-ffi = FFI()
 
-# Define Rust functions in the shared library
-ffi.cdef("""
-void initialize_hardware_interfaces();
-void perform_system_shutdown();
-int update_system_time();
-void restart_network_service();
-""")
+def _load_native() -> Optional[Any]:
+    try:
+        import sephos_kernel  # type: ignore[import-not-found]
+    except ImportError:
+        return None
+    return sephos_kernel
 
-# Load the shared library with Rust functions
-rust_lib = ffi.dlopen("sephoslib.so")
 
 class SephOSKernel:
-    def __init__(self):
+    """High-level facade over the Rust services and the host system."""
+
+    def __init__(self, config: Optional[Dict[str, Any]] = None,
+                 runner: Callable[..., subprocess.CompletedProcess] = subprocess.run) -> None:
         self.status = "Ready"
-        self.config = self.load_config()
-        rust_lib.initialize_hardware_interfaces()  # Initialize hardware interfaces
-        logging.info("SephOS Kernel Initialized")
+        self.config = config if config is not None else self.load_config()
+        self._run = runner
+        native = _load_native()
+        root = self.config.get("file_root", os.getcwd())
+        self.native = native.Kernel(root) if native is not None else None
+        log.info("SephOS kernel facade initialised (native=%s)", self.native is not None)
 
-    def get_status(self):
-        logging.info("Status request received")
-        return json.dumps({"status": self.status, "time": datetime.now().isoformat()})
+    # ------------------------------------------------------------------ status/config
+    @staticmethod
+    def load_config() -> Dict[str, Any]:
+        path = os.getenv("SEPHOS_CONFIG_PATH", "./config.json")
+        if os.path.exists(path):
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if not isinstance(data, dict):
+                raise ValueError(f"{path}: configuration must be a JSON object")
+            return data
+        log.warning("config file not found, using defaults")
+        return {}
 
-    def execute_task(self, task_name, *args, **kwargs):
-        method_name = f'task_{task_name.lower().replace(" ", "_")}'
-        task_method = getattr(self, method_name, self.unknown_task)
+    def get_status(self) -> str:
+        return json.dumps({
+            "status": self.status,
+            "time": datetime.now(timezone.utc).isoformat(),
+            "native_services": self.native is not None,
+            "systemd": self.has_systemd(),
+            "tulpa_broker": self.broker_path(),
+        })
+
+    def execute_task(self, task_name: str, *args: Any, **kwargs: Any) -> str:
+        method = getattr(self, "task_" + task_name.lower().replace(" ", "_"), None)
+        if method is None:
+            return json.dumps({"error": f"unknown task '{task_name}'"})
         try:
-            return task_method(*args, **kwargs)
-        except Exception as e:
-            logging.error(f"Error executing task '{task_name}': {e}")
+            return method(*args, **kwargs)
+        except Exception as e:  # report, do not crash the operator console
+            log.error("task %s failed: %s", task_name, e)
             return json.dumps({"error": str(e)})
 
-    def load_config(self):
-        config_path = os.getenv('SEPHOS_CONFIG_PATH', './config.json')
-        if os.path.exists(config_path):
-            with open(config_path, 'r') as config_file:
-                return json.load(config_file)
-        else:
-            logging.warning("Config file not found, using default configuration.")
-            return {}
+    # ------------------------------------------------------------------ host actions
+    @staticmethod
+    def has_systemd() -> bool:
+        return os.path.isdir("/run/systemd/system") and shutil.which("systemctl") is not None
 
-    def unknown_task(self, *args, **kwargs):
-        logging.warning("Unknown task requested")
-        return "Unknown task."
+    def _system(self, argv: List[str], confirm: bool) -> str:
+        if not confirm:
+            return f"refused: '{' '.join(argv)}' changes the running system; pass --yes"
+        if not self.has_systemd():
+            return "unsupported: this action needs a systemd-based SephOS (Track A) host"
+        r = self._run(argv, capture_output=True, text=True)
+        return "ok" if r.returncode == 0 else f"failed ({r.returncode}): {r.stderr.strip()}"
 
-    def task_shutdown_system(self):
-        logging.info("Initiating system shutdown")
-        rust_lib.perform_system_shutdown()
-        return "System shutdown initiated."
+    def task_shutdown_system(self, confirm: bool = False) -> str:
+        return self._system(["systemctl", "poweroff"], confirm)
 
-    def task_update_system_time(self):
-        logging.info("Updating system time")
-        result = rust_lib.update_system_time()
-        if result == 0:
-            return "System time updated successfully."
-        else:
-            return "Failed to update system time."
+    def task_restart_network(self, confirm: bool = False) -> str:
+        return self._system(["systemctl", "restart", "NetworkManager.service"], confirm)
 
-    def task_restart_network(self):
-        logging.info("Restarting network services")
-        rust_lib.restart_network_service()
-        return "Network services restarted successfully."
+    def task_update_system_time(self, confirm: bool = False) -> str:
+        return self._system(["timedatectl", "set-ntp", "true"], confirm)
 
-# Registering commands in the CLI app
-@app.command()
-def status():
-    """Displays the current status of SephOS."""
-    echo(kernel.get_status())
+    # ------------------------------------------------------------------ Tulpa
+    @staticmethod
+    def broker_path() -> Optional[str]:
+        return os.environ.get(BROKER_ENV) or shutil.which("sephos-tulpa")
 
-@app.command()
-def shutdown_system():
-    """Initiates a system shutdown."""
-    echo(kernel.task_shutdown_system())
+    def tulpa(self, args: List[str], principal: str = "user") -> int:
+        broker = self.broker_path()
+        if broker is None:
+            raise FileNotFoundError("sephos-tulpa broker not found (install it or set SEPHOS_TULPA_BROKER)")
+        return self._run([broker, "run", "--as", principal, "--", *args]).returncode
 
-@app.command()
-def update_system_time():
-    """Updates the system time."""
-    echo(kernel.task_update_system_time())
 
-@app.command()
-def restart_network():
-    """Restarts network services."""
-    echo(kernel.task_restart_network())
+# ---------------------------------------------------------------------- CLI
+_kernel: Optional[SephOSKernel] = None
 
-# Main entry point for the Typer application
-def main():
-    app()
+
+def kernel() -> SephOSKernel:
+    global _kernel
+    if _kernel is None:
+        _kernel = SephOSKernel()
+    return _kernel
+
+
+def build_app():
+    import typer
+
+    app = typer.Typer(help="SephOS operator CLI", no_args_is_help=True)
+    tulpa_app = typer.Typer(help="Tulpa toolchain through the SephOS broker")
+    app.add_typer(tulpa_app, name="tulpa")
+
+    @app.command()
+    def status() -> None:
+        """Show SephOS status as JSON."""
+        typer.echo(kernel().get_status())
+
+    @app.command("shutdown-system")
+    def shutdown_system(yes: bool = typer.Option(False, "--yes")) -> None:
+        typer.echo(kernel().task_shutdown_system(confirm=yes))
+
+    @app.command("restart-network")
+    def restart_network(yes: bool = typer.Option(False, "--yes")) -> None:
+        typer.echo(kernel().task_restart_network(confirm=yes))
+
+    @app.command("update-system-time")
+    def update_system_time(yes: bool = typer.Option(False, "--yes")) -> None:
+        typer.echo(kernel().task_update_system_time(confirm=yes))
+
+    @tulpa_app.command("run", context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
+    def tulpa_run(ctx: typer.Context, principal: str = typer.Option("user", "--as")) -> None:
+        """Run `tulpa <args>` under policy, e.g. `sephos tulpa run main.rav`."""
+        raise typer.Exit(kernel().tulpa(list(ctx.args), principal))
+
+    @tulpa_app.command("doctor")
+    def tulpa_doctor() -> None:
+        broker = SephOSKernel.broker_path()
+        if broker is None:
+            typer.echo("sephos-tulpa broker not found")
+            raise typer.Exit(69)
+        raise typer.Exit(subprocess.run([broker, "doctor"]).returncode)
+
+    return app
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
+    build_app()()
+
 
 if __name__ == "__main__":
     main()

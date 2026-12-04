@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=.RAV IDE
+GenericName=Tulpa IDE and robotics simulator
+Comment=HermiTech .RAV IDE for Tulpa (runs Tulpa under SephOS policy)
+Exec=ravide %F
+Icon=ravide
+Terminal=false
+Categories=Development;IDE;Science;
+Keywords=tulpa;rav;robotics;mujoco;simulation;
+StartupWMClass=.RAV IDE

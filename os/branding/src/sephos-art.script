@@ -1,0 +1,84 @@
+# SephOS boot splash built on the owner-supplied concept art (os/branding/art).
+# Geometry placeholders (@...@) are filled in by tools/branding/generate.py, in 1920x1080 units.
+
+Window.SetBackgroundTopColor(0.024, 0.035, 0.063);
+Window.SetBackgroundBottomColor(0.024, 0.035, 0.063);
+W = Window.GetWidth();
+H = Window.GetHeight();
+SX = W / 1920;
+SY = H / 1080;
+
+bg = Sprite(Image("background.png").Scale(W, H));
+bg.SetZ(-100);
+bg.SetOpacity(0);
+
+# hide the progress drawn into the artwork, then draw a live one in the same place
+mask_img = Image("bar-mask.png");
+mask = Sprite(mask_img.Scale(Math.Int(mask_img.GetWidth() * SX), Math.Int(mask_img.GetHeight() * SY)));
+mask.SetPosition(Math.Int((@BAR_X@ - 4) * SX), Math.Int((@BAR_Y@ - 3) * SY), 1);
+mask.SetOpacity(0);
+BX = @BAR_X@ * SX;
+BY = @BAR_Y@ * SY;
+BW = @BAR_W@ * SX;
+BH = @BAR_H@ * SY;
+if (BH < 3) BH = 3;
+track = Sprite(Image("bar-fill.png").Scale(Math.Int(BW), Math.Int(BH)));
+track.SetPosition(Math.Int(BX), Math.Int(BY), 2);
+track.SetOpacity(0);
+fill_src = Image("bar-fill.png");
+fill = Sprite();
+fill.SetPosition(Math.Int(BX), Math.Int(BY), 3);
+spark_img = Image("spark.png");
+spark = Sprite(spark_img);
+spark.SetZ(4);
+
+eye_img = Image("eye.png");
+eye_img = eye_img.Scale(Math.Int(eye_img.GetWidth() * SX), Math.Int(eye_img.GetHeight() * SY));
+eye = Sprite(eye_img);
+eye.SetPosition(Math.Int(@EYE_X@ * SX - eye_img.GetWidth() / 2), Math.Int(@EYE_Y@ * SY - eye_img.GetHeight() / 2), 5);
+eye.SetOpacity(0);
+
+scan = Sprite(Image("scanline.png").Scale(W, Math.Int(60 * SY)));
+scan.SetZ(10);
+
+# a few stars that twinkle in the sky band
+for (i = 0; i < 7; i++) {
+    stars[i] = Sprite(spark_img);
+    stars[i].SetPosition(Math.Int(W * ((i * 0.137 + 0.21) % 1.0)), Math.Int((@BANNER_Y@ + 20 + (i * 53) % 160) * SY), 6);
+    stars[i].SetOpacity(0);
+}
+
+progress = 0;
+t = 0;
+fun clamp01(x) { if (x < 0) return 0; if (x > 1) return 1; return x; }
+
+fun refresh() {
+    t++;
+    a = clamp01(t / 50);
+    bg.SetOpacity(a);
+    mask.SetOpacity(a);
+    track.SetOpacity(a * 0.18);
+    eye.SetOpacity(a * (0.45 + 0.45 * Math.Sin(t * 0.06)));
+    for (i = 0; i < 7; i++) stars[i].SetOpacity(a * clamp01(Math.Sin(t * 0.05 + i * 1.7)) * 0.8);
+    scan.SetY(Math.Int(((t * 5) % (H + 120)) - 60 * SY));
+    scan.SetOpacity(a * 0.7);
+
+    p = clamp01(progress);
+    fw = Math.Int(BW * p);
+    if (fw < 1) fw = 1;
+    fill.SetImage(fill_src.Scale(fw, Math.Int(BH)));
+    fill.SetOpacity(a);
+    spark.SetPosition(Math.Int(BX + fw - spark_img.GetWidth() / 2), Math.Int(BY + BH / 2 - spark_img.GetHeight() / 2), 4);
+    spark.SetOpacity(a * (0.6 + 0.4 * Math.Sin(t * 0.3)));
+}
+Plymouth.SetRefreshFunction(refresh);
+
+fun boot_progress(duration, value) {
+    timed = duration / 45;
+    if (timed > value) value = timed;
+    if (value > progress) progress = value;
+}
+Plymouth.SetBootProgressFunction(boot_progress);
+
+fun quit() { progress = 1; refresh(); }
+Plymouth.SetQuitFunction(quit);

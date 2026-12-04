@@ -1,0 +1,4 @@
+vm=SephOS-TrackA-Test track=a firmware=bios iso=C:\Users\antho\VirtualBox VMs\SephOS-Test-Media\sephos-tracka-vm-selftest.iso
+sha256=b17454ad60cf287ab706aad2f415df25cfdc23f91c3a963dd012ecca7a047054
+vbox=7.2.6r172322
+result=PASS

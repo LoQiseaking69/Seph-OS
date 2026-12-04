@@ -1,0 +1,18 @@
+#!/bin/sh
+# .RAV IDE launcher: runs the IDE with Tulpa behind the SephOS broker (principal "ide").
+export TULPA_BIN=/usr/lib/sephos/shims/tulpa SEPHOS_PRINCIPAL=ide
+fail() {
+  echo "ravide: $1" >&2
+  if [ -n "$DISPLAY" ] && command -v zenity >/dev/null; then
+    zenity --error --title=".RAV IDE" --width=420 --text="$1" 2>/dev/null
+  fi
+  exit 1
+}
+[ -d /opt/ravide ] || fail ".RAV IDE is not installed in this image."
+# Qt 6 needs SSE4.2 and MuJoCo needs AVX; without them Python dies with "Illegal instruction".
+for f in sse4_2 avx; do
+  grep -qw "$f" /proc/cpuinfo || fail "This CPU does not offer '$f', which .RAV IDE needs (Qt 6 and MuJoCo).
+
+In VirtualBox: run the VM with a CPU profile that exposes AVX (Settings > System > Processor), and on Windows with Hyper-V enabled, update VirtualBox or turn off Hyper-V so the host CPU is passed through. In QEMU: use -cpu host or -cpu max."
+done
+exec /opt/ravide/venv/bin/python /opt/ravide/main.py "$@"

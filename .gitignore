@@ -1,0 +1,6 @@
+/target/
+/kernel/target/
+/build/
+__pycache__/
+*.pyc
+/pyext/

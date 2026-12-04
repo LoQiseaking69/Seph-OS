@@ -1,5 +1,32 @@
 # SephOS Robotics, Automation and FPGA Platform
 
+## Implementation status (branch `feat/tulpa-first-class-integration`)
+
+* **Tulpa is the robotics language runtime on SephOS.** The real Tulpa 3.6 toolchain runs
+  through the `sephos-tulpa` broker ([TULPA_INTEGRATION.md](TULPA_INTEGRATION.md)). Programs
+  run on Tulpa's simulator unless the operator grants `hardware`. Deploy and flash need
+  `deploy`. `link bridge` needs `hardware` and `network`.
+* **E-stop layering.**
+  1. A hardware e-stop that cuts actuator power. This is required and is the authority.
+  2. `sephos-interlockd`, which mirrors the e-stop GPIO and the root-only operator enable flag
+     into a heartbeat file and holds `engaged` on any error.
+  3. The broker, which refuses hardware sessions unless that file says `released` and stops a
+     running session within one 50 ms poll of it changing.
+  4. Kernel device policy, which limits a session to the configured device nodes.
+  5. Tulpa's own `always … else` envelopes and `on estop` machine transitions.
+
+  AI assistants (Tulpa AI agent mode, TulpaTutor) can never request physical capabilities.
+* **Enabling hardware on a bench**:
+  1. Wire the e-stop input and set `estop` in `/etc/sephos/interlock.json`.
+  2. List the device nodes in `/etc/sephos/tulpa-policy.json` under `hardware.devices`.
+  3. Grant `hardware` to `user`.
+  4. Add the operator to `sephos-hw`.
+  5. Run `sudo python3 /usr/lib/sephos/sephos-interlockd --operator enable`.
+* **Verified:** the interlock logic (pytest), watchdog stop latency (integration test) and the
+  fail-safe default in the booted image. **Not verified:** any physical e-stop, GPIO, I2C, SPI,
+  CAN or servo. No hardware was attached in this audit. MuJoCo, HIL and ONNX are not exercised
+  (see the Tulpa audit table).
+
 ## Purpose
 
 Make robotics, automation and programmable logic first-class SephOS capabilities while preserving a general-purpose desktop. This extends the repository's existing FPGA automation and ZedBoard/U-Boot work.

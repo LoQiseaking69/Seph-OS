@@ -1,0 +1,4 @@
+# SephOS Track A self-test program: runs on Tulpa's simulator through the SephOS broker.
+let led = GPIO::new(17)
+led.set_high()
+print("Hello from Tulpa on SephOS")

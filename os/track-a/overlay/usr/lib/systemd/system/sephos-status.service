@@ -1,0 +1,20 @@
+[Unit]
+Description=SephOS loopback status service
+PartOf=sephos-services.target
+
+[Service]
+User=sephos-status
+RuntimeDirectory=sephos-status
+Environment=PYTHONPATH=/usr/lib/sephos/python
+ExecStart=/usr/bin/python3 -m sephos.services.status_service --root /srv/sephos --port 3000 --token-file /run/sephos-status/status.token
+Restart=on-failure
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=sephos-services.target

@@ -1,0 +1,14 @@
+[Unit]
+Description=SephOS console palette (HermiTech theme)
+
+After=systemd-vconsole-setup.service plymouth-quit.service
+Before=getty@tty1.service
+ConditionPathExists=/dev/tty1
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/sephos/console-theme.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

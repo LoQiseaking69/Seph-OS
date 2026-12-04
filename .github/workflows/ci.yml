@@ -1,0 +1,103 @@
+name: CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  # The Tulpa release SephOS integrates against. Bump together with docs/TULPA_INTEGRATION.md.
+  TULPA_REPO: LoQiSeaking69/Tulpa
+  TULPA_REF: v3.6.0
+
+jobs:
+  tulpa:
+    name: Build pinned Tulpa toolchain
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.TULPA_REPO }}
+          ref: ${{ env.TULPA_REF }}
+          path: tulpa
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            tulpa/target
+          key: tulpa-${{ env.TULPA_REF }}-${{ runner.os }}
+      - run: cargo build --release --manifest-path tulpa/Cargo.toml
+      - run: tulpa/target/release/tulpa -V
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tulpa-bin
+          path: tulpa/target/release/tulpa
+
+  rust:
+    name: Rust workspace (fmt, clippy, tests incl. real Tulpa)
+    needs: tulpa
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: actions/download-artifact@v4
+        with:
+          name: tulpa-bin
+          path: tulpa-bin
+      - run: chmod +x tulpa-bin/tulpa
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo clippy -p sephos-core --features python -- -D warnings
+      - name: tests
+        run: cargo test --workspace
+        env:
+          SEPHOS_TULPA_BIN: ${{ github.workspace }}/tulpa-bin/tulpa
+          SEPHOS_REQUIRE_TULPA: "1"
+
+  python:
+    name: Python layer + PyO3 extension
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - run: pip install typer requests pytest ruff
+      - run: ruff check --select E,F,W,B --ignore E501 src/python tests/python
+      - run: python -m pytest -q
+      - name: build and import the PyO3 extension
+        run: |
+          cargo rustc -p sephos-core --release --features python-extension --lib --crate-type cdylib
+          mkdir -p pyext && cp target/release/libsephos_core.so pyext/sephos_kernel.so
+          mkdir -p /tmp/kroot
+          cd pyext && python -c "
+          import sephos_kernel as k
+          K = k.Kernel('/tmp/kroot')
+          K.perform_kernel_task('schedule_process', pid=1, priority=5)
+          assert K.perform_kernel_task('next_process') == '1'
+          try:
+              K.perform_kernel_task('read_file', path='../etc/passwd'); raise SystemExit('escape allowed')
+          except PermissionError:
+              pass
+          print('pyo3 ok')"
+
+  trackb:
+    name: Track B kernel (build ISO, boot in QEMU BIOS + UEFI)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-none
+      - run: sudo apt-get update && sudo apt-get install -y grub-pc-bin grub-efi-amd64-bin grub-common xorriso mtools qemu-system-x86 ovmf
+      - run: tools/trackb/build-iso.sh build/trackb/sephos-trackb.iso
+      - run: tools/trackb/qemu-smoke.sh build/trackb/sephos-trackb.iso build/trackb/logs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sephos-trackb
+          path: build/trackb/

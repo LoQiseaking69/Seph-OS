@@ -1,0 +1,4 @@
+vm=SephOS-TrackB-Test track=b firmware=efi iso=C:\Users\antho\VirtualBox VMs\SephOS-Test-Media\sephos-trackb.iso
+sha256=5f683636b8393d052e42815a42cc4ce9b34c3d3000a7690aa3add1d047dd35ce
+vbox=7.2.6r172322
+result=PASS

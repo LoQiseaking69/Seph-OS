@@ -1,0 +1,25 @@
+[package]
+name = "sephos-core"
+description = "SephOS host-side reference backends: scheduler, IPC, memory and confined file service"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+# The sources stay where they have always lived, under src/rust/Kernel/.
+[lib]
+name = "sephos_core"
+path = "../../src/rust/Kernel/mod.rs"
+
+[dependencies]
+log = "0.4"
+pyo3 = { version = "0.22", optional = true }
+
+[features]
+default = []
+# PyO3 facade (src/rust/Kernel/Kernel.rs). Build the Python extension with maturin or
+# `cargo build -p sephos-core --features python-extension`.
+python = ["dep:pyo3"]
+python-extension = ["python", "pyo3/extension-module"]

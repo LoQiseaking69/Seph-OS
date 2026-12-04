@@ -1,0 +1,7 @@
+{
+  "estop": { "type": "none" },
+  "allow_without_estop": false,
+  "operator_file": "/run/sephos/interlock/operator",
+  "state_file": "/run/sephos/interlock/state",
+  "period_secs": 1.0
+}

@@ -1,6 +1,33 @@
 # SephOS Integrated Platform Architecture
 
-**Status:** Target architecture grounded in the current repository audit.
+**Status:** Target architecture grounded in the current repository audit. Branch
+`feat/tulpa-first-class-integration` implements the parts marked *(implemented)* below. The
+per-component evidence is in [FOUNDATION_AUDIT.md](FOUNDATION_AUDIT.md).
+
+## 0. Components and tracks as built
+
+```text
+                ┌──────────────────────── user space (Track A: Ubuntu 24.04 LTS base) ─────────────────────────┐
+ people ──────► │ shell / Xfce (interim) · sephos CLI · Tkinter ops console · .RAV IDE · VS Code · Tulpa AI*  │
+                │         │ tulpa (shim)                      │ HTTP 127.0.0.1:3000                               │
+                │         ▼                                   ▼                                                   │
+                │ sephos-tulpa launcherd (root) ── policy ── sephos-status (user sephos-status)                  │
+                │   │  audit (append-only)    sephos-interlockd (root) ◄── e-stop GPIO / operator flag            │
+                │   ▼                                                                                            │
+                │ systemd transient unit (as caller): real Tulpa 3.6 toolchain, sandboxed                       │
+                └────────────────────────────────────────────────────────────────────────────────────────────────┘
+ Track A kernel: Linux LTS (6.8)        Track B kernel: kernel/ (freestanding Rust, early init)
+ Boot: GRUB BIOS/UEFI (x86-64)          Boot: GRUB Multiboot2 (x86-64)      Embedded: U-Boot/Zynq (documented)
+                                                            * optional, separate products; never physical access
+```
+
+* **Products.** .RAV IDE is the current IDE (HermiSim is its former name). Tulpa AI and
+  TulpaTutor are independent and optional, and each gets its own restricted principal. SephOS
+  ships none of them and runs none of them by default.
+* **Tulpa** is integrated as the real upstream toolchain behind a policy broker. It is never
+  forked or reimplemented ([TULPA_INTEGRATION.md](TULPA_INTEGRATION.md)) *(implemented)*.
+* **Track A and Track B** share contracts and tests, not binaries. The host backends in
+  `src/rust/Kernel` are the reference semantics that Track B must reproduce.
 
 ## 1. Preserve the project's identity
 
@@ -33,9 +60,9 @@ The repository is a prototype foundation, not a bootable OS kernel. The current 
 | docs/uboot_setup.md | Zynq/ZedBoard U-Boot and SD-card boot instructions | Retain as embedded boot path and integrate with signed release/update model |
 | src/rust/device/FPGA.rs | Empty placeholder | Implement only after hardware abstraction and board/device API are defined |
 
-### Current integration gaps
+### Integration gaps found on `main` (all resolved on this branch; see FOUNDATION_AUDIT.md §2)
 
-Static inspection found issues that must be resolved before claiming a working end-to-end build:
+Static inspection of `main` found these issues:
 
 - The PyO3 facade's calls/signatures do not consistently match the visible scheduler, IPC and memory-manager APIs.
 - The Python CFFI layer expects native symbols for hardware initialization, shutdown and service control that are not implemented in the inspected Rust module.
@@ -104,6 +131,7 @@ For PCs, network retrieval can use UEFI HTTP/PXE-capable firmware or a small loc
 | Graphical shell | Desktop, launcher, files, settings, system dashboard | Tkinter remains prototype; select production Wayland toolkit/shell |
 | Specialized workspaces | Security, development, robotics and FPGA environments | Modular applications/services with explicit permissions |
 | ICP delivery | Release registry, signed manifests, artifact chunks and bootstrap client | Dedicated canister and Rust client components |
+| Tulpa runtime/toolchain | Robotics/embedded language, simulator, compiler, LSP | Upstream Tulpa 3.6 behind `sephos-tulpa` (broker, launcher, shim) *(implemented)* |
 
 The production UI should not depend on the current Tkinter window being the final desktop. Tkinter is useful as a proof-of-concept operations console; a full desktop needs a Wayland-native shell or established desktop foundation with SephOS-owned integration.
 

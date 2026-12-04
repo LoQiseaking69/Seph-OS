@@ -1,0 +1,14 @@
+[Unit]
+Description=SephOS Track A boot self-test (Tulpa integration)
+After=multi-user.target sephos-services.target systemd-user-sessions.service
+Wants=sephos-services.target
+ConditionKernelCommandLine=sephos.selftest=1
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/sephos/selftest.sh
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

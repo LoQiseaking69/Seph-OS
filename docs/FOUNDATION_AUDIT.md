@@ -1,133 +1,117 @@
 # SephOS Foundation Audit
 
-**Audit basis:** static inspection of the repository's main branch before these platform-direction documentation changes. This is a source-level assessment, not a successful build, runtime test or hardware validation.
+**Audit basis.** Repository `loQiseaking69/Seph-OS`, `main` at `e7fd61a`, re-audited on branch
+`feat/tulpa-first-class-integration`. The repository has one branch and no open PRs. PR #1 (the
+architecture docs) was merged before this work. Uncommitted work: none.
 
-## Executive assessment
+Tulpa was audited at `LoQiSeaking69/Tulpa` `main` `3453f27` (Cargo version 3.6.0, tag `v3.6.0`).
+.RAV IDE was audited read-only at `LoQiseaking69/dotRAV_IDE` 2.5.0 (`2a38fae`).
+`LoQiseaking69/tulpa-depin-infra` was audited read-only at `76e3712`.
 
-SephOS has an early hybrid systems prototype with three meaningful strands:
+The commands that produced the evidence are in [ENGINEERING_REPORT.md](ENGINEERING_REPORT.md).
 
-1. **Rust system/kernel concepts:** scheduler, IPC, memory-block and file-operation modules, with a PyO3-facing kernel facade.
-2. **Python operations layer:** configuration, logging, Typer CLI, CFFI declarations and a Tkinter operations UI.
-3. **Embedded/FPGA direction:** Vivado/Cocotb automation and a documented Zynq-7000/ZedBoard U-Boot boot process.
+## Classification levels
 
-That is a legitimate starting architecture for a systems platform. It is not yet a functioning general-purpose OS: the inspected code is host-process code using Rust's standard library and host filesystem, and the interfaces between the components are not yet coherent.
+| Level | Meaning |
+|---|---|
+| **Implemented and verified** | Code exists and an automated test, boot or run exercised it in this audit |
+| **Implemented but unverified** | Code exists and looks complete, but this audit did not execute it (hardware, vendor tools or external services required) |
+| **Prototype** | Code exists but is incomplete or models behaviour without providing it (for example, host-process stand-ins for kernel services) |
+| **Documented only** | Described in docs or marketing; no implementation in the audited repositories |
+| **Missing** | Needed by the target architecture; neither implemented nor documented as present |
 
-The right evolution is to stabilize and preserve these strands, define portable contracts, make a bootable PC edition using a mature kernel backend, and continue the native Rust kernel and embedded boot work as explicit engineering tracks. Add security, development, robotics, AI and ICP capabilities through those contracts.
+## 1. Baseline: what `main` contained (`e7fd61a`)
 
-## Inventory and findings
+Static review, compile attempts and import attempts gave these results:
 
-### Rust kernel-oriented prototype
+| Component | Finding on `main` | Level on `main` |
+|---|---|---|
+| `Cargo.toml` | Not valid TOML: a multi-line inline `workspace = {…}`, a `[build]` table, `rust-version = "nightly"`. Lists five workspace members that do not exist. `cargo` could not load it, so **no Rust code had ever been built** from this manifest. | Prototype (broken) |
+| `src/rust/Kernel/Kernel.rs` (PyO3 facade) | `#[pymethods] impl` nested inside another `impl` (a syntax error). Calls `add_process` with the wrong arity, `Message::new` (doesn't exist), `send_message(message)` (wrong signature) and `allocate` (doesn't exist). Uses `crate::file::FileManager` with no crate root. | Prototype (does not compile) |
+| `scheduler.rs` | `Process` is not `Clone` but `.clone()` is called. Changing a priority pushes a duplicate heap entry, so a process could be scheduled twice. Terminated processes stay queued. | Prototype (does not compile) |
+| `ipc.rs` | `Message` is private while the facade needs it public. Unbounded channels. Any PID can send. | Prototype |
+| `memory_manager.rs` | `offset + size` could overflow. No global quota. | Prototype |
+| `file.rs` | Reads, writes and deletes **any host path** with no confinement. | Prototype (unsafe API) |
+| `src/rust/device/FPGA.rs` | Empty | Missing |
+| `src/build/Build.rs` | Never wired into Cargo. Would run a nested `cargo check` and fail if PostgreSQL on `localhost:5432` was unreachable. | Prototype (unused) |
+| `src/python/core/SephOS.py` | `ffi.dlopen("sephoslib.so")` runs at import, and the four C symbols it declares exist nowhere. Every command used an undefined global `kernel`. **Importing the module could only fail.** | Prototype (non-functional) |
+| `src/python/ui/UI.py` | Calls `/status`, `/memory_usage`, `/read_file` and `/restart_services` on `127.0.0.1:3000`. No such service existed. Puts the path straight into the query string. | Prototype (no backend) |
+| `src/python/core/FPGAdev.py` | `write_bitstream` wrote a literal `{self.project_name}`. Paths not quoted. Part hardcoded. The module wouldn't import without `myhdl` and `pyverilog`, which it never used. | Prototype |
+| `docs/uboot_setup.md` (ZedBoard) | Procedure only. No image, no hardware evidence. | Documented only |
+| Tests, CI, packaging | None | Missing |
+| Boot images (any track) | None | Missing |
+| Tulpa integration | Listed as an optional future adapter | Documented only |
 
-**Files**
-- src/rust/Kernel/Kernel.rs
-- src/rust/Kernel/scheduler.rs
-- src/rust/Kernel/ipc.rs
-- src/rust/Kernel/memory_manager.rs
-- src/rust/Kernel/file.rs
+## 2. Current state on this branch
 
-**What is present**
-- A Kernel struct holding scheduler, IPC and memory-manager handles.
-- A PyO3 class intended to expose task dispatch to Python.
-- A priority queue scheduler prototype with process records/states.
-- In-process message channels keyed by numeric process identifiers.
-- Per-identifier heap buffers for memory read/write/deallocation.
-- Host filesystem read/write/delete wrappers.
+### SephOS
 
-**What it proves**
-- The codebase has started modeling core OS responsibilities and a Rust-to-Python control boundary.
-- The scheduler, IPC, memory and file modules can serve as initial behavioral prototypes and test targets.
+| Subsystem | Implementation | Evidence | Level now |
+|---|---|---|---|
+| Cargo workspace | Virtual workspace: `crates/sephos-core`, `crates/sephos-tulpa`; `kernel/` excluded | `cargo build/test/clippy -D warnings`, `cargo fmt --check` | Implemented and verified |
+| Scheduler (host reference) | Priority + FIFO; generation counters drop stale entries; block, runnable and terminate states | 4 unit tests | Implemented and verified *(host reference backend, not CPU scheduling)* |
+| IPC (host reference) | Bounded queues; sender must be registered; size cap; broadcast skips full queues | 4 unit tests | Implemented and verified *(in-process; not authenticated cross-process IPC)* |
+| Memory (host reference) | Per-PID regions, global quota, overflow-safe bounds | 3 unit tests | Implemented and verified *(heap buffers; no paging)* |
+| File service | Root-confined: no absolute paths or `..`, symlink escapes refused, atomic writes | 3 unit tests incl. symlink escape | Implemented and verified |
+| PyO3 facade `sephos_kernel` | Compiles under `--features python`. Callable from Python. | Built as a cdylib and imported from Python; scheduling, file confinement and memory calls exercised | Implemented and verified |
+| Tulpa broker `sephos-tulpa` | See [TULPA_INTEGRATION.md](TULPA_INTEGRATION.md) | 24 unit + 8 integration tests against real Tulpa 3.6.0 | Implemented and verified |
+| systemd sandbox for Tulpa sessions | Transient units as the caller with device, network and filesystem restrictions; polkit rule | Unit tests of the generated properties; Track A boot self-test | See [ENGINEERING_REPORT.md §5](ENGINEERING_REPORT.md) for the in-VM result |
+| Interlock daemon | `sephos-interlockd`: operator flag + GPIO e-stop, fail-safe heartbeat | 5 pytest cases (fake gpioget) | Implemented and verified (logic). Unverified against a physical e-stop. |
+| Audit log | SHA-256 hash chain, verify command, append-only via tmpfiles `+a` | Tamper, delete and reorder tests | Implemented and verified |
+| Signed Tulpa packages | Ed25519 manifest signature, digests, path checks, rollback sequence | Tamper, untrusted-key and rollback tests | Implemented and verified |
+| Python operator CLI | Imports without native code; `status`; confirmed systemd actions; `sephos tulpa` | 5 pytest cases | Implemented and verified |
+| Loopback status service | The UI's four endpoints; token-gated restart; confined reads | 5 pytest cases (real HTTP on an ephemeral port) | Implemented and verified |
+| Tkinter operations UI | Repaired client: timeouts, encoded params, token header | No GUI test | Prototype (operations console, not a desktop shell) |
+| FPGA automation | Board profiles, quoted TCL, real bitstream name, progress check | 4 pytest cases (TCL generation) | Generation verified. Vivado/Cocotb runs unverified (no vendor tools). |
+| Track A image | Ubuntu 24.04 LTS live ISO (casper), linux-image-virtual/generic, SephOS service plane, boot self-test | ISO built here; QEMU boot result in the engineering report | See [ENGINEERING_REPORT.md](ENGINEERING_REPORT.md) |
+| Track A desktop | `--desktop` adds Xfce + LightDM | Not built in this audit | Implemented but unverified |
+| Track B kernel | Freestanding x86-64: Multiboot2, long mode, COM1 + VGA, memory map, frame allocator self-test | Boots to `SEPHOS-TRACKB-BOOT-OK` in QEMU, BIOS and OVMF UEFI | Implemented and verified *(early-init only)* |
+| Track B interrupts, scheduler, drivers, userspace | — | — | Missing |
+| VirtualBox harness | bash + PowerShell. Only touches `SephOS-*` VMs. Baseline snapshot and restore. | 4 pytest cases against a fake VBoxManage (these found and fixed a pipefail/SIGPIPE bug) | Implemented and verified (logic). Live VirtualBox run: see the engineering report. |
+| ZedBoard / U-Boot / bitstream flow | Unchanged guide | — | Documented only |
+| ICP release distribution / bootstrap | Design in BOOT_AND_ICP.md | — | Documented only |
+| Secure Boot, disk encryption, A/B updates | Design | — | Missing |
+| Desktop shell (production) | — | — | Missing (Track A uses Xfce as an interim desktop) |
+| CI | `.github/workflows/ci.yml`: Rust, Python, PyO3 and Track B QEMU. `tracka-image.yml`: manual and weekly. | Workflow files only; first run happens on the PR | Implemented but unverified (until CI runs) |
 
-**What it does not prove**
-- It is not yet a freestanding kernel: it uses std, Arc, Mutex, HashMap, BinaryHeap, Vec and host OS file APIs.
-- The scheduler does not context-switch CPU execution or manage real OS threads/processes.
-- The memory manager allocates host heap vectors; it does not manage physical frames, virtual address spaces or page tables.
-- IPC is in-process Rust channel messaging, not kernel-mediated inter-process communication with access control.
-- File operations are direct host path operations, not a virtual filesystem or isolated per-process filesystem.
+### Decentralized components
 
-### Python control and graphical layer
+| Component | Finding | Level |
+|---|---|---|
+| `tulpa-depin-infra` | Solana-only (Anchor 0.31.1, Token-2022 programs `tlp_token`, `tlp_rewards`, `tlp_vesting`), Rust `depin-api`, TypeScript settler, Tauri and Capacitor apps. README states devnet stage and that no TLP token exists on any network. **No ICP code.** | Implemented but unverified (by this audit; not built) |
+| Tulpa `crates/tulpa-depin` | Chain-agnostic envelopes and settlement maths | Implemented and verified (Tulpa tests) |
+| ICP canister, release registry | None in any audited repo | Documented only |
 
-**Files**
-- src/python/core/SephOS.py
-- src/python/ui/UI.py
+**Separation rules this branch enforces:**
 
-**What is present**
-- A Typer command-line interface and configuration loader.
-- Logging and status reporting.
-- CFFI declarations for hardware initialization, shutdown, time update and network restart.
-- A Tkinter UI for status, service restart, memory information and file reads, calling localhost HTTP endpoints.
+* SephOS boot, signing, hash verification, rollback protection and recovery do not depend on
+  Solana, ICP or TLP.
+* Signed Tulpa packages are verified against a local keyring.
+* ICP stays a proposed artifact-distribution channel and nothing more: not a bootloader, not a
+  CPU runtime and not a trust root.
+* Tulpa stays usable without TLP or any chain, as the Tulpa project requires.
 
-**Gaps**
-- The inspected Rust module exposes PyO3 methods but does not show the C ABI symbols declared in the Python CFFI layer.
-- The UI's /status, /restart_services, /memory_usage and /read_file endpoints are not implemented in the inspected source.
-- The UI passes a file path in a query string and has no visible authentication/authorization contract; do not carry this pattern into privileged production services.
-- Tkinter is an operations-console prototype, not yet a complete desktop shell.
+### Products and naming
 
-**Evolution**
-- Preserve Python for CLI, automation, FPGA workflows and high-level orchestration.
-- Standardize the Rust API boundary (PyO3 or a deliberate C ABI; do not mix uncoordinated interfaces).
-- Replace implicit localhost trust with authenticated local IPC and explicit permissions.
-- Evolve the UI concepts into a production graphical shell and system dashboard.
+* **.RAV IDE** is the current IDE. HermiSim is its former name; existing HermiSim projects still
+  open. SephOS integrates .RAV IDE through `TULPA_BIN`. Neither repository's code was changed for
+  this.
+* **Tulpa AI** and **TulpaTutor** are separate, optional products. Neither has code in the Tulpa
+  repo. SephOS gives each its own restricted principal; neither is needed to use Tulpa.
 
-### FPGA and embedded
+## 3. Claims policy
 
-**Files**
-- src/python/core/FPGAdev.py
-- src/rust/device/FPGA.rs
-- docs/uboot_setup.md
-- SEPHfpga.jpg
+Describe SephOS today as: *an experimental OS project with a working Rust/Python service
+foundation, a policy-bounded integration of the Tulpa 3.6 toolchain, a buildable Ubuntu-LTS-based
+live image (Track A) and a freestanding x86-64 kernel that reaches early init (Track B).*
 
-**What is present**
-- A Python helper that generates Vivado TCL, runs Vivado batch mode and invokes Cocotb/Questa tests.
-- A Zynq-7000/ZedBoard guide covering FSBL, U-Boot, SD-card boot and optional FPGA bitstream inclusion.
-- An empty Rust FPGA device placeholder.
+Do not claim any of the following:
 
-**Gaps**
-- The generated TCL contains a literal {self.project_name} in the bitstream command, so it does not interpolate the selected project name.
-- The example hardcodes a Zynq-7000 part and placeholder paths; it needs board profiles, validated inputs and tool-version checks.
-- The guide documents a boot procedure but does not provide a SephOS kernel/image or hardware test evidence.
-- No actual Rust FPGA driver or device abstraction is implemented in the empty placeholder.
-
-**Evolution**
-- Keep ZedBoard as the initial embedded reference platform.
-- Repair and test the Vivado/Cocotb automation.
-- Version board profiles, device trees, firmware and FPGA bitstreams together.
-- Extend to ARM64/U-Boot/UEFI targets through explicit board support packages.
-
-### Build and package metadata
-
-**Files:** Cargo.toml and src/build/Build.rs
-
-Static review indicates the manifest and build process need cleanup before the repository can claim reproducible builds:
-- The manifest declares workspace members that do not appear in the inspected tree.
-- The build script is stored under src/build/Build.rs, while the manifest's build configuration does not clearly point Cargo to that path.
-- The script runs cargo check from a build script, creating recursive/environment-sensitive behavior.
-- It probes http://localhost:5432 and fails if a local PostgreSQL service is unavailable, despite database connectivity not being a compile-time requirement.
-- It searches for optional Python setup scripts and shell scripts that are not present in the inspected tree.
-- The declared Python/CFFI/PyO3 integration needs one documented, tested build contract.
-
-**Recommendation:** make Cargo builds deterministic and side-effect-free. Move environment checks and optional integration tests into explicit developer/CI commands. Build scripts should generate required compile-time artifacts only.
-
-## Architecture decision
-
-Use a **two-track kernel strategy**:
-
-- **Deployable PC OS:** a Linux-LTS-backed reference edition initially, with SephOS-owned desktop, Rust service plane, Python/AI orchestration and specialized workspaces. This provides real PC hardware support and a bootable product without waiting for every driver.
-- **Native SephOS kernel:** continue the Rust kernel research as a freestanding target. Treat the existing standard-library modules as host-side prototypes/reference backends. Extract no_std-compatible interfaces and data structures, then implement real boot, memory, interrupts, scheduling, IPC and drivers for explicit architectures.
-
-Keep the embedded U-Boot/ZedBoard track active. Share service contracts, release metadata, security policy and user-space components where the platform permits; do not pretend x86 UEFI and Zynq U-Boot are the same boot mechanism.
-
-## Priority repair list
-
-1. Establish a clean Cargo package/workspace and build-script configuration.
-2. Resolve Rust facade/API mismatches for scheduler, IPC and memory manager.
-3. Choose and implement one Rust↔Python binding strategy; remove undeclared CFFI symbol assumptions.
-4. Implement the service endpoints used by the UI or migrate the UI to the actual IPC client.
-5. Add unit tests for scheduler ordering/state transitions, IPC lifecycle and message bounds, memory overflow/bounds and file path policy.
-6. Add FPGA TCL generation tests and fix project-name interpolation/path quoting.
-7. Add QEMU/OVMF boot image pipeline and automated boot smoke tests.
-8. Validate the existing ZedBoard guide against actual hardware and record results.
-9. Add signed release manifest and ICP distribution only after reproducible artifacts and key management exist.
-
-## Claims policy
-
-Until validated, describe the repository as an **experimental Rust/Python OS foundation with kernel-subsystem prototypes and FPGA/embedded boot planning**. Do not claim that it already has a production kernel, process isolation, virtual memory, a complete graphical desktop, universal PC compatibility, ICP boot, or validated hardware support.
+* a production kernel
+* hardware-validated robotics safety
+* functional-safety certification
+* Secure Boot
+* ICP boot
+* a SephOS-native desktop shell
+* support for "any computer"
+* validated ZedBoard boot

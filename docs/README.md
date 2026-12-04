@@ -63,3 +63,9 @@ Contributions to SephOS are welcome! Please refer to `CONTRIBUTING.md` for guide
 ## Versioning
 
 SephOS follows [Semantic Versioning (SemVer)](http://semver.org/). Visit our [tags section](https://example.com/sephos/tags) for a list of available versions.
+
+## Tulpa integration branch
+
+- [TULPA_INTEGRATION.md](TULPA_INTEGRATION.md): how SephOS runs the Tulpa 3.6 toolchain under policy
+- [ENGINEERING_REPORT.md](ENGINEERING_REPORT.md): audit, decisions, commands and QEMU/VirtualBox results
+- [evidence/](evidence/): serial logs and screenshots from the verification runs

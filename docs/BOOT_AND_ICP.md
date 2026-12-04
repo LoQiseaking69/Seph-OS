@@ -1,5 +1,32 @@
 # SephOS Boot and ICP Delivery Design
 
+## Implementation status (branch `feat/tulpa-first-class-integration`)
+
+| Boot flow | Artifact | Status |
+|---|---|---|
+| **Track A, x86-64 PC** (Linux LTS) | `tools/tracka/build-image.sh`: an Ubuntu 24.04 LTS casper live ISO. GRUB hybrid BIOS + UEFI, `linux-image-virtual` (vm profile) or `-generic` + firmware (hw profile). | Boots in QEMU (TCG) and passes the 14-check SephOS self-test. VirtualBox results are in ENGINEERING_REPORT.md. Not signed, no Secure Boot, no installer yet. |
+| **Track B, x86-64** (native Rust kernel) | `tools/trackb/build-iso.sh`: a GRUB Multiboot2 ISO carrying the freestanding `kernel/` ELF | Reaches `SEPHOS-TRACKB-BOOT-OK` in QEMU (SeaBIOS and OVMF UEFI) and in VirtualBox 7.2.6 (BIOS). Early init only. |
+| **ARM / Zynq-7000 (ZedBoard) via U-Boot** | `docs/uboot_setup.md` (unchanged) | Documented only. No image builds for ARM yet; no hardware evidence. |
+| **FPGA bitstream programming** | `src/python/core/FPGAdev.py` generates Vivado TCL | A separate flow from OS boot. Generation is tested. Vivado and JTAG/SD programming are unverified. |
+| **ICP-assisted delivery** | — | Documented only. No canister, bootstrap or client code exists in any audited repo. |
+
+These flows are kept distinct on purpose:
+
+* x86-64 UEFI/BIOS firmware loads GRUB, and GRUB loads a Linux kernel (Track A) or a
+  Multiboot2 kernel (Track B).
+* On the ZedBoard, the BootROM loads the FSBL, the FSBL loads U-Boot, and U-Boot loads the
+  kernel.
+* An FPGA bitstream is configuration for the programmable logic, loaded by the FSBL, U-Boot or
+  JTAG. It is not an OS boot stage.
+* ICP, if built, only delivers and certifies artifacts. Signatures, hash checks, rollback
+  protection and offline recovery stay local. The signed Tulpa package path already shows this
+  pattern: an Ed25519 manifest, per-file digests and a monotonic sequence, verified against a
+  local keyring with no network.
+
+**Decentralized components.** `tulpa-depin-infra` is Solana-only (Anchor, Token-2022) and
+devnet-stage. It contains no ICP code and has no role in booting, signing or updating SephOS.
+Solana and ICP are separate chains and are documented separately.
+
 SephOS retains its existing embedded U-Boot direction while adding conventional PC boot and ICP-assisted distribution. These are platform-specific boot adapters that converge on signed, versioned SephOS releases and a common userspace/service model.
 
 ## 1. Conventional PC boot (x86-64)

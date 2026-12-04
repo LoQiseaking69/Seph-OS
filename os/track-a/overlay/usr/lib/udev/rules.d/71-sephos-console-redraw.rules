@@ -1,0 +1,2 @@
+# Repaint the text console after display hotplug/mode-change events (VirtualBox resize).
+ACTION=="change", SUBSYSTEM=="drm", KERNEL=="card[0-9]*", RUN+="/usr/bin/systemd-run --no-block --collect /usr/lib/sephos/console-redraw.sh"

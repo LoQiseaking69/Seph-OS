@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "principals": {
+    "user": { "allow": ["simulate", "native", "network", "packages"] },
+    "ide": { "allow": ["simulate", "native"] },
+    "ai-agent": { "allow": ["simulate"] },
+    "tutor": { "allow": ["simulate"] }
+  },
+  "hardware": {
+    "devices": [],
+    "require_group": "sephos-hw",
+    "allow_unsandboxed": false
+  },
+  "sandbox": "auto",
+  "interlock": {
+    "state_file": "/run/sephos/interlock/state",
+    "max_age_secs": 5,
+    "require_root_owned": true
+  },
+  "audit_log": "/var/log/sephos/tulpa-audit.jsonl"
+}

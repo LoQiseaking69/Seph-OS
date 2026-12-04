@@ -1,0 +1,17 @@
+=== SephOS VirtualBox verification: Track B BIOS+EFI, Track A 
+PASS SephOS-TrackB-Test (track b, bios) - logs in C:\Users\antho\VirtualBox VMs\SephOS-Test-Media\results\SephOS-TrackB-Test\20261204T025907Z
+trackb-bios-exit=0 
+PASS SephOS-TrackB-Test (track b, efi) - logs in C:\Users\antho\VirtualBox VMs\SephOS-Test-Media\results\SephOS-TrackB-Test\20261204T025925Z
+trackb-efi-exit=0 
+PASS SephOS-TrackA-Test (track a, bios) - logs in C:\Users\antho\VirtualBox VMs\SephOS-Test-Media\results\SephOS-TrackA-Test\20261204T025951Z
+tracka-bios-exit=0 
+== VBoxManage --version
+7.2.6r172322
+== list vms
+"purp" {b6470b8f-b81d-4d0b-a617-72cf22216726}
+"parrot" {3d5dc257-65b5-4876-b0ad-6655d5cd8893}
+"SephOS-TrackB-Test" {ce28b466-3332-4ab1-b77a-f1dbd8387fb4}
+"SephOS-TrackA-Test" {cb56ea43-fa83-4dc6-9f16-32dd8914f3dc}
+== list runningvms
+"purp" {b6470b8f-b81d-4d0b-a617-72cf22216726}
+== showvminfo SephOS-TrackB-Test

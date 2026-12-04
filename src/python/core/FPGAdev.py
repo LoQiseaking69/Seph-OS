@@ -1,79 +1,105 @@
-import logging
-from pathlib import Path
-import subprocess
-from myhdl import *
-import cocotb
-from pyverilog.vparser.parser import parse
-from pyverilog.ast_code_generator.codegen import ASTCodeGenerator
+"""Vivado / Cocotb automation for the SephOS FPGA workspace.
 
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+Repairs relative to the original prototype: the bitstream command interpolated nothing (it
+contained a literal ``{self.project_name}``), paths were unquoted in TCL, the part was hardcoded
+and unused heavy imports (myhdl, pyverilog, cocotb) made the module unimportable on machines
+without them. Board profiles now select the part; vendor tools stay optional.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import shutil
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Dict, List, Sequence
+
+log = logging.getLogger("sephos.fpga")
+
+
+@dataclass(frozen=True)
+class BoardProfile:
+    name: str
+    part: str
+    language: str = "VHDL"
+
+
+BOARDS: Dict[str, BoardProfile] = {
+    "zedboard": BoardProfile("zedboard", "xc7z020clg484-1"),
+    "zybo-z7-20": BoardProfile("zybo-z7-20", "xc7z020clg400-1"),
+    "pynq-z2": BoardProfile("pynq-z2", "xc7z020clg400-1"),
+}
+
+_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def tcl_quote(value: str) -> str:
+    """Brace-quote a TCL word; reject characters that could break out of the braces."""
+    if any(c in value for c in "{}\\\n\r"):
+        raise ValueError(f"unsafe characters for TCL: {value!r}")
+    return "{" + value + "}"
+
 
 class FPGADeveloper:
-    def __init__(self, project_name, project_dir, vhdl_files):
+    def __init__(self, project_name: str, project_dir: str | Path, sources: Sequence[str | Path],
+                 board: str = "zedboard", jobs: int = 8) -> None:
+        if not _IDENT.match(project_name):
+            raise ValueError(f"project name must be an identifier: {project_name!r}")
+        if board not in BOARDS:
+            raise ValueError(f"unknown board {board!r}; known: {', '.join(sorted(BOARDS))}")
+        if not sources:
+            raise ValueError("at least one HDL source is required")
         self.project_name = project_name
         self.project_dir = Path(project_dir)
-        self.vhdl_files = vhdl_files
-        self.tcl_script_path = self.project_dir / f"{self.project_name}.tcl"
+        self.sources = [Path(s) for s in sources]
+        self.board = BOARDS[board]
+        self.jobs = max(1, int(jobs))
+        self.tcl_script_path = self.project_dir / f"{project_name}.tcl"
 
-    def generate_vivado_tcl_script(self, top_module):
-        """
-        Generate a TCL script for creating a Vivado project, synthesizing it, and generating the programming file.
-        """
-        tcl_commands = [
-            f"create_project {self.project_name} {self.project_dir} -part xc7z020clg484-1",
-            "set_property target_language VHDL [current_project]",
-            *[f"add_files {file}" for file in self.vhdl_files],
+    def vivado_tcl(self, top_module: str) -> str:
+        if not _IDENT.match(top_module):
+            raise ValueError(f"top module must be an identifier: {top_module!r}")
+        bit = self.project_dir / f"{self.project_name}.bit"
+        lines: List[str] = [
+            f"create_project -force {self.project_name} {tcl_quote(str(self.project_dir))} -part {self.board.part}",
+            f"set_property target_language {self.board.language} [current_project]",
+            *[f"add_files {tcl_quote(str(s))}" for s in self.sources],
             f"set_property top {top_module} [current_fileset]",
-            "launch_runs synth_1 -jobs 8",
+            f"launch_runs synth_1 -jobs {self.jobs}",
             "wait_on_run synth_1",
-            "launch_runs impl_1 -jobs 8",
+            f"launch_runs impl_1 -to_step write_bitstream -jobs {self.jobs}",
             "wait_on_run impl_1",
-            "write_bitstream -force -bin_file {self.project_name}.bit",
-            "exit"
+            'if {[get_property PROGRESS [get_runs impl_1]] != "100%"} { error "implementation failed" }',
+            "open_run impl_1",
+            f"write_bitstream -force -bin_file {tcl_quote(str(bit))}",
+            "exit",
         ]
-        with self.tcl_script_path.open('w') as script_file:
-            script_file.write("\n".join(tcl_commands))
-        logging.info(f"TCL script generated at: {self.tcl_script_path}")
+        return "\n".join(lines) + "\n"
 
-    def run_vivado_script(self):
-        """
-        Execute a Vivado TCL script using the Vivado command line in batch mode.
-        """
-        try:
-            logging.info(f"Executing Vivado script at: {self.tcl_script_path}")
-            subprocess.run(["vivado", "-mode", "batch", "-source", str(self.tcl_script_path)], check=True)
-            logging.info("Vivado script executed successfully.")
-            return True
-        except subprocess.CalledProcessError as e:
-            logging.error(f"Vivado script execution failed: {e}")
-        except FileNotFoundError:
-            logging.error("Vivado executable not found. Ensure Vivado is properly installed and in PATH.")
-        return False
+    def generate_vivado_tcl_script(self, top_module: str) -> Path:
+        self.project_dir.mkdir(parents=True, exist_ok=True)
+        self.tcl_script_path.write_text(self.vivado_tcl(top_module), encoding="utf-8")
+        log.info("TCL script generated at %s", self.tcl_script_path)
+        return self.tcl_script_path
 
-    def verify_design_with_cocotb(self, test_module):
-        """
-        Use Cocotb for simulating and verifying VHDL or Verilog designs.
-        """
-        # Assuming cocotb and simulator are setup correctly in the environment
-        try:
-            subprocess.run(["make", f"SIM=questa", f"MODULE={test_module}"], check=True)
-            logging.info("Cocotb verification completed successfully.")
-            return True
-        except subprocess.CalledProcessError as e:
-            logging.error(f"Cocotb verification failed: {e}")
-        return False
+    def run_vivado_script(self) -> bool:
+        vivado = shutil.which("vivado")
+        if vivado is None:
+            log.error("Vivado not found on PATH; install Vivado or source settings64.sh")
+            return False
+        r = subprocess.run([vivado, "-mode", "batch", "-source", str(self.tcl_script_path)], cwd=self.project_dir)
+        bit = self.project_dir / f"{self.project_name}.bit"
+        if r.returncode != 0 or not bit.exists():
+            log.error("Vivado run failed (exit %s, bitstream present: %s)", r.returncode, bit.exists())
+            return False
+        return True
 
-# Example usage
-if __name__ == "__main__":
-    fpga_dev = FPGADeveloper("SephOS_FPGA_Project", "/path/to/fpga_projects", ["/path/to/design1.vhdl", "/path/to/design2.vhdl"])
-    fpga_dev.generate_vivado_tcl_script("main_module")
-    if fpga_dev.run_vivado_script():
-        logging.info("FPGA programming completed successfully.")
-    else:
-        logging.error("Failed to program FPGA.")
-
-    # Example Cocotb test module name
-    if fpga_dev.verify_design_with_cocotb("test_main_module"):
-        logging.info("Design verification successful.")
-    else:
-        logging.error("Design verification failed.")
+    def verify_design_with_cocotb(self, test_module: str, simulator: str = "questa",
+                                  test_dir: str | Path | None = None) -> bool:
+        if shutil.which("make") is None:
+            log.error("make not found")
+            return False
+        r = subprocess.run(["make", f"SIM={simulator}", f"MODULE={test_module}"], cwd=test_dir or self.project_dir)
+        return r.returncode == 0
