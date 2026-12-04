@@ -1,0 +1,6 @@
+# Device nodes Tulpa programs may use, only for members of sephos-hw. The broker additionally
+# restricts each hardware session to the nodes listed in /etc/sephos/tulpa-policy.json.
+SUBSYSTEM=="gpio", KERNEL=="gpiochip*", GROUP="sephos-hw", MODE="0660"
+SUBSYSTEM=="i2c-dev", GROUP="sephos-hw", MODE="0660"
+SUBSYSTEM=="spidev", GROUP="sephos-hw", MODE="0660"
+SUBSYSTEM=="pwm", GROUP="sephos-hw", MODE="0660"

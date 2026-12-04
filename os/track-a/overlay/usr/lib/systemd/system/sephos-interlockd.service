@@ -1,0 +1,18 @@
+[Unit]
+Description=SephOS hardware interlock mirror (e-stop / actuator enable)
+Documentation=file:///usr/share/doc/sephos/ROBOTICS_PLATFORM.md
+PartOf=sephos-services.target
+After=systemd-tmpfiles-setup.service
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/lib/sephos/sephos-interlockd --config /etc/sephos/interlock.json
+Restart=always
+RestartSec=1
+ProtectSystem=strict
+ReadWritePaths=/run/sephos/interlock
+ProtectHome=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=sephos-services.target

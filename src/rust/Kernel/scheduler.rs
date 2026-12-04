@@ -1,95 +1,271 @@
-use std::collections::{HashMap, BinaryHeap};
-use std::sync::{Arc, Mutex};
-use log::{info, warn, error};
+//! Priority scheduler reference backend.
+//!
+//! Higher `priority` values run first; equal priorities run in FIFO order of admission.
+//! Changing a priority re-queues the process; stale heap entries are discarded lazily through a
+//! per-process generation counter, so a process is never scheduled twice for one admission.
 
-struct Process {
-    pid: u32,
-    priority: u32,
-    state: ProcessState,
-}
+use crate::Pid;
+use log::{info, warn};
+use std::cmp::Ordering;
+use std::collections::{BinaryHeap, HashMap};
+use std::sync::Mutex;
 
-enum ProcessState {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProcessState {
     Runnable,
+    Running,
     Waiting,
     Terminated,
 }
 
-impl PartialEq for Process {
-    fn eq(&self, other: &Self) -> bool {
-        self.pid == other.pid
+#[derive(Clone, Debug)]
+pub struct Process {
+    pub pid: Pid,
+    pub priority: u32,
+    pub state: ProcessState,
+    generation: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct QueueEntry {
+    pid: Pid,
+    priority: u32,
+    seq: u64,
+    generation: u64,
+}
+
+impl Ord for QueueEntry {
+    fn cmp(&self, other: &Self) -> Ordering {
+        // max-heap: larger priority first, then the earlier admission (smaller seq)
+        self.priority
+            .cmp(&other.priority)
+            .then_with(|| other.seq.cmp(&self.seq))
     }
 }
 
-impl Eq for Process {}
-
-impl Ord for Process {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        other.priority.cmp(&self.priority)
-    }
-}
-
-impl PartialOrd for Process {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+impl PartialOrd for QueueEntry {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
 }
 
+#[derive(Default)]
+struct Inner {
+    processes: HashMap<Pid, Process>,
+    queue: BinaryHeap<QueueEntry>,
+    seq: u64,
+}
+
+#[derive(Default)]
 pub struct Scheduler {
-    processes: Mutex<HashMap<u32, Process>>,
-    queue: Mutex<BinaryHeap<Process>>,
+    inner: Mutex<Inner>,
 }
 
 impl Scheduler {
-    pub fn new() -> Arc<Self> {
-        Arc::new(Scheduler {
-            processes: Mutex::new(HashMap::new()),
-            queue: Mutex::new(BinaryHeap::new()),
-        })
+    pub fn new() -> Self {
+        Self::default()
     }
 
-    pub fn add_process(self: &Arc<Self>, pid: u32, priority: u32) {
-        let process = Process {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
+        // a poisoned lock only means another thread panicked mid-update; the data is still
+        // structurally valid, so recover instead of propagating the panic
+        self.inner.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Admit a new runnable process. Fails if the PID is already known and not terminated.
+    pub fn add_process(&self, pid: Pid, priority: u32) -> Result<(), String> {
+        let mut g = self.lock();
+        if let Some(p) = g.processes.get(&pid) {
+            if p.state != ProcessState::Terminated {
+                return Err(format!("process {pid} already exists"));
+            }
+        }
+        g.seq += 1;
+        let seq = g.seq;
+        g.processes.insert(
+            pid,
+            Process {
+                pid,
+                priority,
+                state: ProcessState::Runnable,
+                generation: 0,
+            },
+        );
+        g.queue.push(QueueEntry {
             pid,
             priority,
-            state: ProcessState::Runnable,
+            seq,
+            generation: 0,
+        });
+        info!("process {pid} added with priority {priority}");
+        Ok(())
+    }
+
+    /// Pick the next runnable process and mark it running.
+    pub fn schedule(&self) -> Option<Pid> {
+        let mut g = self.lock();
+        while let Some(e) = g.queue.pop() {
+            let Some(p) = g.processes.get_mut(&e.pid) else {
+                continue;
+            };
+            if p.generation != e.generation || p.state != ProcessState::Runnable {
+                continue; // stale entry (priority changed, or no longer runnable)
+            }
+            p.state = ProcessState::Running;
+            info!("scheduling process {}", e.pid);
+            return Some(e.pid);
+        }
+        None
+    }
+
+    /// Return a running or waiting process to the run queue.
+    pub fn make_runnable(&self, pid: Pid) -> Result<(), String> {
+        let mut g = self.lock();
+        g.seq += 1;
+        let seq = g.seq;
+        let p = g
+            .processes
+            .get_mut(&pid)
+            .ok_or_else(|| format!("process {pid} not found"))?;
+        match p.state {
+            ProcessState::Terminated => return Err(format!("process {pid} is terminated")),
+            ProcessState::Runnable => return Ok(()),
+            _ => {}
+        }
+        p.state = ProcessState::Runnable;
+        p.generation += 1;
+        let e = QueueEntry {
+            pid,
+            priority: p.priority,
+            seq,
+            generation: p.generation,
         };
-        let mut processes = self.processes.lock().unwrap();
-        processes.insert(pid, process.clone());
-        let mut queue = self.queue.lock().unwrap();
-        queue.push(process);
-        info!("Process {} added with priority {}", pid, priority);
+        g.queue.push(e);
+        Ok(())
     }
 
-    pub fn schedule(self: &Arc<Self>) -> Option<u32> {
-        let mut queue = self.queue.lock().unwrap();
-        let scheduled_process = queue.pop();
-        scheduled_process.map(|process| {
-            info!("Scheduling process {}", process.pid);
-            process.pid
-        })
+    /// Block a process; it is not scheduled until `make_runnable`.
+    pub fn block(&self, pid: Pid) -> Result<(), String> {
+        let mut g = self.lock();
+        let p = g
+            .processes
+            .get_mut(&pid)
+            .ok_or_else(|| format!("process {pid} not found"))?;
+        if p.state == ProcessState::Terminated {
+            return Err(format!("process {pid} is terminated"));
+        }
+        p.state = ProcessState::Waiting;
+        p.generation += 1;
+        Ok(())
     }
 
-    pub fn change_priority(self: &Arc<Self>, pid: u32, new_priority: u32) -> Result<(), String> {
-        let mut processes = self.processes.lock().unwrap();
-        if let Some(process) = processes.get_mut(&pid) {
-            process.priority = new_priority;
-            let mut queue = self.queue.lock().unwrap();
-            queue.push(process.clone());
-            info!("Priority of process {} changed to {}", pid, new_priority);
-            Ok(())
-        } else {
-            error!("Process {} not found", pid);
-            Err("Process not found".to_string())
+    pub fn change_priority(&self, pid: Pid, new_priority: u32) -> Result<(), String> {
+        let mut g = self.lock();
+        g.seq += 1;
+        let seq = g.seq;
+        let p = g
+            .processes
+            .get_mut(&pid)
+            .ok_or_else(|| format!("process {pid} not found"))?;
+        if p.state == ProcessState::Terminated {
+            return Err(format!("process {pid} is terminated"));
+        }
+        p.priority = new_priority;
+        p.generation += 1;
+        let runnable = p.state == ProcessState::Runnable;
+        let generation = p.generation;
+        if runnable {
+            g.queue.push(QueueEntry {
+                pid,
+                priority: new_priority,
+                seq,
+                generation,
+            });
+        }
+        info!("priority of process {pid} changed to {new_priority}");
+        Ok(())
+    }
+
+    pub fn terminate_process(&self, pid: Pid) -> Result<(), String> {
+        let mut g = self.lock();
+        match g.processes.get_mut(&pid) {
+            Some(p) => {
+                p.state = ProcessState::Terminated;
+                p.generation += 1;
+                info!("process {pid} terminated");
+                Ok(())
+            }
+            None => {
+                warn!("attempted to terminate non-existing process {pid}");
+                Err(format!("process {pid} not found"))
+            }
         }
     }
 
-    pub fn terminate_process(self: &Arc<Self>, pid: u32) {
-        let mut processes = self.processes.lock().unwrap();
-        if let Some(process) = processes.get_mut(&pid) {
-            process.state = ProcessState::Terminated;
-            info!("Process {} terminated", pid);
-        } else {
-            warn!("Attempted to terminate non-existing process {}", pid);
-        }
+    pub fn state(&self, pid: Pid) -> Option<ProcessState> {
+        self.lock().processes.get(&pid).map(|p| p.state)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn highest_priority_first_then_fifo() {
+        let s = Scheduler::new();
+        s.add_process(1, 1).unwrap();
+        s.add_process(2, 5).unwrap();
+        s.add_process(3, 5).unwrap();
+        s.add_process(4, 3).unwrap();
+        assert_eq!(s.schedule(), Some(2));
+        assert_eq!(s.schedule(), Some(3));
+        assert_eq!(s.schedule(), Some(4));
+        assert_eq!(s.schedule(), Some(1));
+        assert_eq!(s.schedule(), None);
+    }
+
+    #[test]
+    fn priority_change_does_not_double_schedule() {
+        let s = Scheduler::new();
+        s.add_process(1, 1).unwrap();
+        s.add_process(2, 2).unwrap();
+        s.change_priority(1, 10).unwrap();
+        assert_eq!(s.schedule(), Some(1));
+        assert_eq!(s.schedule(), Some(2));
+        assert_eq!(
+            s.schedule(),
+            None,
+            "stale entry for pid 1 must be discarded"
+        );
+    }
+
+    #[test]
+    fn terminated_and_blocked_are_skipped() {
+        let s = Scheduler::new();
+        s.add_process(1, 9).unwrap();
+        s.add_process(2, 8).unwrap();
+        s.add_process(3, 7).unwrap();
+        s.terminate_process(1).unwrap();
+        s.block(2).unwrap();
+        assert_eq!(s.schedule(), Some(3));
+        assert_eq!(s.schedule(), None);
+        s.make_runnable(2).unwrap();
+        assert_eq!(s.schedule(), Some(2));
+        assert_eq!(s.state(2), Some(ProcessState::Running));
+    }
+
+    #[test]
+    fn duplicate_and_unknown_pids_are_errors() {
+        let s = Scheduler::new();
+        s.add_process(1, 1).unwrap();
+        assert!(s.add_process(1, 2).is_err());
+        assert!(s.change_priority(42, 1).is_err());
+        assert!(s.terminate_process(42).is_err());
+        s.terminate_process(1).unwrap();
+        assert!(
+            s.add_process(1, 2).is_ok(),
+            "a terminated pid may be reused"
+        );
     }
 }
